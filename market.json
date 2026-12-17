@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "title": {
+    "zh": "XingAur 小说工具",
+    "en": "XingAur Novel Tools"
+  },
+  "metadata": {
+    "categories": {
+      "writing": {
+        "title": {
+          "zh": "写作",
+          "en": "Writing"
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-novel-panel",
+      "title": {
+        "zh": "小说工作台",
+        "en": "Novel Workbench"
+      },
+      "description": {
+        "zh": "在本地管理书架、卷章、设定与伏笔，对比 AI 候选稿，准备起点与番茄发文。",
+        "en": "Write Markdown novels locally with chapter outlines, a story bible, plot threads, reviewable AI drafts and publishing reminders."
+      },
+      "author": "XingAur",
+      "icon": "icon.svg",
+      "homepage": "https://github.com/XingAur/dsh-novel-panel#readme",
+      "repository": {
+        "url": "https://github.com/XingAur/dsh-novel-panel"
+      },
+      "metadata": {
+        "category": "writing",
+        "keywords": [
+          "dsh-plugin",
+          "deepseek-harness",
+          "deepseek",
+          "dsh",
+          "novel-writing",
+          "creative-writing",
+          "markdown",
+          "ai-writing",
+          "writing-tools",
+          "typescript",
+          "local-first",
+          "webnovel",
+          "小说",
+          "写作",
+          "网文",
+          "伏笔",
+          "人物设定",
+          "小说创作",
+          "网文写作",
+          "小说管理",
+          "起点",
+          "番茄",
+          "书架",
+          "AI写作"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.7.0",
+          "publishTimestamp": 1797496536,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/XingAur/dsh-novel-panel.git",
+            "commit": "2067b35e8d5b76827b9d897866ead305a99fd23a"
+          }
+        }
+      ]
+    }
+  ]
+}
