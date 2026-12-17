@@ -38,6 +38,10 @@ import { Appearance, useTheme } from './Appearance.tsx'
 import { AutoWrite } from './AutoWrite.tsx'
 import type { WritingOptions } from '../shared/writing.ts'
 import { Directory } from './Directory.tsx'
+import { ChapterBoard } from './ChapterBoard.tsx'
+import { QuickFind } from './QuickFind.tsx'
+import { ExcerptEditor, type Passage } from './ExcerptEditor.tsx'
+import { capture, position, replacePassage, type Destination } from './reading.ts'
 import { Manuscript } from './Manuscript.tsx'
 import { Inspector } from './Inspector.tsx'
 import {
@@ -92,7 +96,9 @@ class PanelBoundary extends Component<{ children: ReactNode }, { error?: string 
       return (
         <div className="dnp-root" style={{ padding: 32 }}>
           <div className="dnp-card" style={{ maxWidth: 520, margin: '40px auto' }}>
-            <div style={{ color: T.err, fontWeight: 600, fontSize: 15, marginBottom: 8 }}>小说工作台渲染异常</div>
+            <div style={{ color: T.err, fontWeight: 600, fontSize: 15, marginBottom: 8 }}>
+              小说工作台渲染异常
+            </div>
             <pre style={{ fontSize: 12, color: T.dim, whiteSpace: 'pre-wrap', marginBottom: 14 }}>
               {this.state.error}
             </pre>
@@ -142,8 +148,12 @@ function NovelWorkbench(): ReactNode {
   }, [layout])
 
   const [writing, compose] = useState<WritingOptions | null>(null)
+  const [passage, setPassage] = useState<Passage>()
+  const [undo, setUndo] = useState<{ chapter: string; before: string; after: string; start: number }>()
+  const [destination, aim] = useState<Destination>()
+  const [origin, returnTo] = useState<Destination>()
   const [searchSeed, setSearchSeed] = useState('')
-  const [tool, setTool] = useState<'history' | 'suggestion' | 'trash' | 'search' | null>(null)
+  const [tool, setTool] = useState<'history' | 'suggestion' | 'trash' | 'board' | 'search' | null>(null)
   const [platform, choosePlatform] = useState(0)
   const [identity, editBook] = useState<LibraryBookSummary>()
   const [deleting, trashChapter] = useState<ChapterMeta>()
@@ -208,7 +218,9 @@ function NovelWorkbench(): ReactNode {
     setTodayWords(res.dailyWordsToday)
     setLibrary(res.library)
     setBook((prev) =>
-      prev ? { ...prev, chapters: prev.chapters.map((c) => (c.id === res.chapter.id ? res.chapter : c)) } : prev,
+      prev
+        ? { ...prev, chapters: prev.chapters.map((c) => (c.id === res.chapter.id ? res.chapter : c)) }
+        : prev,
     )
   }, showToast)
   const content = draft?.content ?? ''
@@ -328,9 +340,16 @@ function NovelWorkbench(): ReactNode {
     void guarded(() => loadAll(false))
   }, [])
 
-  async function switchBook(bookId: string, destination: MainTab = 'write', chapterId?: string): Promise<void> {
+  async function switchBook(
+    bookId: string,
+    destination: MainTab = 'write',
+    chapterId?: string,
+  ): Promise<void> {
     if (bookId === book?.id) {
-      if (chapterId) await switchChapter(chapterId)
+      if (chapterId) {
+        await switchChapter(chapterId)
+        returnTo(undefined)
+      }
     } else {
       let last = chapterId
       try {
@@ -392,6 +411,9 @@ function NovelWorkbench(): ReactNode {
     })
     setBook(res.book)
     await loadChapter(book.id, res.chapter.id)
+    returnTo(undefined)
+    setPreviewMode(false)
+    aim({ id: res.chapter.id })
     await refreshStats()
     showToast(`已新建「${res.chapter.title}」`)
   }
@@ -416,6 +438,7 @@ function NovelWorkbench(): ReactNode {
       chapterId,
     })
     setBook(res.book)
+    if (origin?.id === chapterId || chapterId === activeChapterId) returnTo(undefined)
     if (chapterId === activeChapterId) {
       const next = res.book.chapters[0]?.id
       if (next) await loadChapter(book.id, next)
@@ -429,7 +452,9 @@ function NovelWorkbench(): ReactNode {
 
   const scoped = useMemo(
     () =>
-      book && activeChapterId ? atChapter(book, activeChapterId, bible, threads) : { bible, threads, nearby: [] },
+      book && activeChapterId
+        ? atChapter(book, activeChapterId, bible, threads)
+        : { bible, threads, nearby: [] },
     [book, activeChapterId, bible, threads],
   )
   const detectedChars = scoped.bible.characters.filter((c) => detected.characterIds.includes(c.id))
@@ -463,6 +488,41 @@ function NovelWorkbench(): ReactNode {
     if (layout === 'small') display(false)
   }
   const active = book?.chapters.find((c) => c.id === activeChapterId)
+  const chapterKey = dataDir + ':' + book?.id + ':' + activeChapterId
+  const chapterIndex = book?.chapters.findIndex((c) => c.id === activeChapterId) ?? -1
+  useEffect(() => {
+    returnTo(undefined)
+    setUndo(undefined)
+    aim(undefined)
+  }, [dataDir, book?.id])
+  const previous = book?.chapters[chapterIndex - 1]
+  function navigate(target: Destination, returning = false) {
+    const el = proseRef.current
+    const from = activeChapterId ? { id: activeChapterId, position: el ? capture(el) : undefined } : undefined
+    void guarded(async () => {
+      if (!book?.chapters.some((c) => c.id === target.id)) throw new Error('来源章节已移除')
+      await switchChapter(target.id)
+      setTool(null)
+      dismiss()
+      setPreviewMode(false)
+      setTab('write')
+      returnTo(returning ? undefined : from)
+      aim(target)
+    })
+  }
+  function updatePassage(replacement: string) {
+    if (!passage || !draft) return
+    const { start, end, text } = passage
+    const next = replacePassage(content, start, end, text, replacement)
+    if (next === undefined) {
+      showToast('原文已变化，请重新选择')
+      return
+    }
+    setUndo({ chapter: chapterKey, before: content, after: next, start })
+    setPassage(undefined)
+    edit({ content: next })
+    aim({ id: activeChapterId, caret: start + replacement.length })
+  }
   const volume = book?.volumes.find((v) => v.id === active?.volumeId)
   const tree = useMemo(
     () =>
@@ -478,10 +538,12 @@ function NovelWorkbench(): ReactNode {
           select={(id) =>
             void guarded(async () => {
               await switchChapter(id)
+              returnTo(undefined)
               if (layout === 'small') display(false)
             })
           }
           search={(q) => openTool('search', q)}
+          board={() => openTool('board')}
           volume={() => showVolume()}
           rename={showVolume}
           add={(id) =>
@@ -519,23 +581,25 @@ function NovelWorkbench(): ReactNode {
       data-view={tab}
       data-novel-theme={appearance.theme}
       onKeyDown={(e) => {
+        if (e.nativeEvent?.isComposing) return
         if (e.key === 'Escape') {
           if (newVolume !== null) setVolume(null)
           else if (tool) setTool(null)
           else if (bookMenuOpen) setBookMenuOpen(false)
           else if (overlay) dismiss()
+          else if (origin && tab === 'write') navigate(origin, true)
           else setFocusMode(false)
         }
         if (
           (e.ctrlKey || e.metaKey) &&
-          e.shiftKey &&
-          e.key.toLowerCase() === 'f' &&
+          ((e.shiftKey && e.key.toLowerCase() === 'f') || (!e.shiftKey && e.key.toLowerCase() === 'k')) &&
           book &&
           tab === 'write' &&
           !tool &&
           !conflict
         ) {
           e.preventDefault()
+          e.stopPropagation()
           openTool('search')
         }
       }}
@@ -575,21 +639,47 @@ function NovelWorkbench(): ReactNode {
           }}
         />
       )}
-      {tool && !conflict && (
+      {passage && draft && !conflict && (
+        <ExcerptEditor
+          draft={draft}
+          selected={passage}
+          close={() => {
+            setPassage(undefined)
+            proseRef.current?.focus()
+          }}
+          apply={updatePassage}
+        />
+      )}
+      {tool === 'search' && book && !conflict && (
+        <QuickFind
+          book={book}
+          bible={scoped.bible}
+          threads={scoped.threads}
+          seed={searchSeed}
+          close={() => {
+            setTool(null)
+            proseRef.current?.focus()
+          }}
+          jump={(id, query) => navigate({ id, query })}
+        />
+      )}
+      {tool === 'board' && book && !conflict && (
+        <ChapterBoard
+          book={book}
+          current={activeChapterId}
+          close={() => setTool(null)}
+          jump={(id) => navigate({ id })}
+        />
+      )}
+      {tool && tool !== 'search' && tool !== 'board' && !conflict && (
         <RevisionTools
           mode={tool}
-          initialQuery={searchSeed}
           draft={draft}
           bookId={book?.id}
           close={() => setTool(null)}
           reload={() => {
             setTool(null)
             void guarded(() => loadAll(true))
-          }}
-          jump={(id) => {
-            dismiss()
-            setTool(null)
-            void guarded(() => switchChapter(id))
           }}
           apply={(content, meta) => {
             setTool(null)
@@ -779,8 +869,13 @@ function NovelWorkbench(): ReactNode {
 
       {/* ---------------- ERROR FALLBACK (NEVER BLANK!) ---------------- */}
       {loadError && !library ? (
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-          <div className="dnp-card" style={{ maxWidth: 480, width: '100%', textAlign: 'center', padding: 28 }}>
+        <div
+          style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+        >
+          <div
+            className="dnp-card"
+            style={{ maxWidth: 480, width: '100%', textAlign: 'center', padding: 28 }}
+          >
             <div style={{ fontSize: 28, marginBottom: 8 }}>⚠️</div>
             <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 6 }}>未能连接到小说工作台后端</div>
             <div style={{ fontSize: 12.5, color: T.dim, lineHeight: 1.6, marginBottom: 16 }}>
@@ -805,8 +900,9 @@ function NovelWorkbench(): ReactNode {
               platform={platform}
               choose={choosePlatform}
               select={openPublication}
-              edit={() => {
+              edit={(query?: string) => {
                 setPreviewMode(false)
+                if (query) aim({ id: activeChapterId, query })
                 go('write')
               }}
             />
@@ -822,7 +918,19 @@ function NovelWorkbench(): ReactNode {
               activeBook={book}
               showGoal={goalSettings}
               currentChapter={active?.title}
-              onSelectBook={(id) => void guarded(() => switchBook(id))}
+              excerpt={(() => {
+                const text = content.replace(/\r\n?/g, '\n')
+                const end = position(chapterKey, text)?.end || 0
+                return (text.slice(Math.max(end - 45, 0), end).trim() || text.slice(0, 45).trim())
+                  .split('\n')
+                  .at(-1)
+              })()}
+              onSelectBook={(id) =>
+                void guarded(async () => {
+                  await switchBook(id)
+                  if (id === book?.id && activeChapterId) aim({ id: activeChapterId })
+                })
+              }
               onLibraryChanged={(nextLib, createdBook) => {
                 setLibrary(nextLib)
                 void guarded(async () => {
@@ -871,7 +979,25 @@ function NovelWorkbench(): ReactNode {
               {metaDraft && draft ? (
                 <Manuscript
                   body={content}
-                  chapter={dataDir + ':' + book.id + ':' + activeChapterId}
+                  bookId={book.id}
+                  previous={previous}
+                  chapter={chapterKey}
+                  lookup={(q) => openTool('search', q)}
+                  rewrite={(p) => void guarded(() => setPassage(p))}
+                  destination={destination?.id === activeChapterId ? destination : undefined}
+                  arrived={() => aim(undefined)}
+                  back={origin ? () => navigate(origin, true) : undefined}
+                  undo={
+                    undo?.chapter === chapterKey && undo.after === content && !locked && !conflict
+                      ? () => {
+                          edit({ content: undo.before })
+                          setPreviewMode(false)
+                          aim({ id: activeChapterId, caret: undo.start })
+                          setUndo(undefined)
+                          showToast('已恢复原选段')
+                        }
+                      : undefined
+                  }
                   volume={volume?.title ?? ''}
                   meta={metaDraft}
                   setBody={setContent}
@@ -879,7 +1005,7 @@ function NovelWorkbench(): ReactNode {
                   words={currentWords}
                   paragraphs={currentParas}
                   minutes={readMinutes}
-                  disabled={locked || !!writing || !!conflict || !!tool || newVolume !== null}
+                  disabled={locked || !!passage || !!writing || !!conflict || !!tool || newVolume !== null}
                   refText={proseRef}
                   focus={focusMode}
                   preview={previewMode}
@@ -902,7 +1028,10 @@ function NovelWorkbench(): ReactNode {
                 <div className="ns-empty">
                   <PenLine />
                   <h2>写下第一章</h2>
-                  <button className="dnp-btn dnp-btn-primary" onClick={() => void guarded(() => addChapter())}>
+                  <button
+                    className="dnp-btn dnp-btn-primary"
+                    onClick={() => void guarded(() => addChapter())}
+                  >
                     新建章节
                   </button>
                 </div>
@@ -916,7 +1045,7 @@ function NovelWorkbench(): ReactNode {
                   characters={detectedChars}
                   world={detectedWorld}
                   threads={detectedThreads}
-                  disabled={locked || !!writing || !!conflict || !!tool}
+                  disabled={locked || !!passage || !!writing || !!conflict || !!tool}
                   close={() => assist(false)}
                   compose={(options) => void guarded(() => compose(options))}
                   compare={() => openTool('suggestion')}
@@ -927,6 +1056,8 @@ function NovelWorkbench(): ReactNode {
                     const el = proseRef.current
                     return el ? content.slice(el.selectionStart, el.selectionEnd) : ''
                   }}
+                  lookup={(q) => openTool('search', q)}
+                  source={(id) => navigate({ id })}
                   openBible={() => go('bible')}
                   openThreads={() => go('threads')}
                 />

@@ -158,3 +158,35 @@ test('manual candidate edits archive prior text and never overwrite an external 
   assert.equal((await rpc('chapter.get', ids)).content, chapter.content)
   await assert.rejects(rpc('suggestion.save', { ...ids, chapterId: '../bad', content: 'x' }))
 })
+
+test('selected passage limits the prompt, checks offsets, preserves candidate and source', async () => {
+  const { base, ids } = await fixture()
+  const source = '别泄露前文。\r\n  看见一只白鹭。\r\n别泄露后文。'
+  const saved = await rpc('chapter.save', { ...ids, revision: base.revision, content: source })
+  await rpc('suggestion.save', { ...ids, key: '', content: '独立整章候选稿' })
+  const fragment = '看见一只白鹭。'
+  const start = source.replace(/\r\n/g, '\n').indexOf(fragment)
+  const req = { ...ids, revision: saved.revision, start, end: start + fragment.length }
+  const plan = await rpc('writer.excerpt.prepare', req)
+  assert.equal(plan.materials, fragment)
+  const startReq = { ...req, fingerprint: plan.fingerprint, notes: '保留白鹭', mode: 'polish' }
+  await assert.rejects(rpc('writer.excerpt.start', { ...startReq, mode: 'unknown' }), /改稿方式/)
+  await assert.rejects(rpc('writer.excerpt.start', { ...startReq, start: start + 1 }), /材料已变化/)
+  for (const end of [start - 1, start, 999999, 0.1])
+    await assert.rejects(rpc('writer.excerpt.prepare', { ...req, end }), /请选择/)
+  let prompt
+  stream = async function* (opts) {
+    prompt = opts.messages[0].content[0].text
+    yield { type: 'text-delta', text: '白鹭振翅。' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  const state = await finish(await rpc('writer.excerpt.start', startReq))
+  assert.equal(state.text, '白鹭振翅。')
+  assert.match(prompt, /保留白鹭/)
+  assert.match(prompt, /看见一只白鹭/)
+  assert.doesNotMatch(prompt, /别泄露|本章蓝图|独立整章/)
+  assert.equal((await rpc('suggestion.get', ids)).content, '独立整章候选稿')
+  assert.equal((await rpc('chapter.get', ids)).content, source)
+  await rpc('chapter.save', { ...ids, revision: saved.revision, content: '更新后的稿件' })
+  await assert.rejects(rpc('writer.excerpt.start', startReq), /本章已变化/)
+})

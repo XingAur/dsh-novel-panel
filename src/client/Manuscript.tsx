@@ -1,7 +1,11 @@
+import { Picker } from './Picker.tsx'
 import { useLayoutEffect, useState, useMemo, useRef, useEffect, type RefObject } from 'react'
 import {
   AlignLeft,
   Bold,
+  BookOpen,
+  Sparkles,
+  Undo2,
   ChevronDown,
   ChevronUp,
   Clock3,
@@ -22,13 +26,25 @@ import {
   Type,
   X,
 } from 'lucide-react'
-import { CHAPTER_STATUS_LABELS } from './api.ts'
+import { lineBottom, position, persist, reveal, signature, type Destination } from './reading.ts'
+import { excerptLimit } from '../shared/writing.ts'
+import type { Passage } from './ExcerptEditor.tsx'
+import type { ChapterPayload } from '../shared/types.ts'
+import { CHAPTER_STATUS_LABELS, rpcCall } from './api.ts'
 import { label as t } from './labels.ts'
 import type { Meta } from './useDraft.ts'
 import { useTypography } from './Appearance.tsx'
 import { Preview } from './RevisionTools.tsx'
 type Paper = 'auto' | 'warm' | 'night'
 interface Props {
+  bookId: string
+  previous?: { id: string; title: string; updatedAt: string }
+  destination?: Destination
+  arrived: () => void
+  back?: () => void
+  lookup: (s: string) => void
+  rewrite: (passage: Passage) => void
+  undo?: () => void
   body: string
   meta: Meta
   chapter: string
@@ -51,8 +67,15 @@ interface Props {
   history: () => void
   toast: (s: string) => void
 }
-const memory = new Map<string, { start: number; end: number; scroll: number }>()
 export function Manuscript({
+  bookId,
+  previous,
+  destination,
+  arrived,
+  back,
+  lookup,
+  rewrite,
+  undo,
   body,
   meta,
   chapter,
@@ -76,7 +99,7 @@ export function Manuscript({
   toast,
 }: Props) {
   const [settings, setSettings] = useState(false)
-  const { size, height, serif, update } = useTypography()
+  const { size, height, serif, typewriter, update } = useTypography()
   const [find, search] = useState(false)
   const [query, type] = useState('')
   const [index, move] = useState(0)
@@ -85,28 +108,113 @@ export function Manuscript({
   const matches = useMemo(() => {
     const result: number[] = []
     if (!find || !query) return result
-    const s = body.toLowerCase(),
+    const s = body.replace(/\r\n?/g, '\n').toLowerCase(),
       q = query.toLowerCase()
     for (let i = s.indexOf(q); i !== -1; i = s.indexOf(q, i + q.length)) result.push(i)
     return result
   }, [body, query, find])
+  const [passage, select] = useState<Passage>()
+  const toolbar = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = refText.current,
+      bar = toolbar.current,
+      main = bar?.offsetParent
+    if (!el || !bar || !passage || !main) return
+    const outer = main.getBoundingClientRect()
+    const rect = el.getBoundingClientRect()
+    const top = rect.top - outer.top - el.scrollTop
+    const above =
+      top + lineBottom(el, passage.start) - parseFloat(getComputedStyle(el).lineHeight) - bar.offsetHeight - 8
+    const below = top + lineBottom(el, passage.end) + 8
+    const max = outer.height - bar.offsetHeight - 44
+    // Prefer the gap above the first selected line. Long selections can fill the viewport.
+    bar.style.top = Math.min(max, Math.max(4, above >= 45 ? above : below <= max ? below : 45)) + 'px'
+  }, [passage])
+  const composing = useRef(false)
+  const [tail, showTail] = useState<string[]>([])
+  const [expanded, expand] = useState(false)
+  const delayed = useRef<ReturnType<typeof setTimeout>>()
   function remember() {
     const el = refText.current
     if (!el) return
-    memory.set(chapter, { start: el.selectionStart, end: el.selectionEnd, scroll: el.scrollTop })
-    if (memory.size > 100) memory.delete(memory.keys().next().value!)
+    clearTimeout(delayed.current)
+    delayed.current = setTimeout(() => persist(chapter, el), 250)
+  }
+  const frame = useRef<number>()
+  function centerCaret() {
+    if (!typewriter || composing.current || !refText.current) return
+    if (frame.current) cancelAnimationFrame(frame.current)
+    const el = refText.current
+    frame.current = requestAnimationFrame(() => {
+      if (el === refText.current && !composing.current && el.selectionStart === el.selectionEnd)
+        el.scrollTop = Math.max(0, lineBottom(el, el.selectionStart) - el.clientHeight / 2)
+    })
+  }
+  function selection() {
+    const el = refText.current
+    if (!el || disabled || composing.current || find) return
+    if (el.selectionStart === el.selectionEnd) {
+      select(undefined)
+      return
+    }
+    const value = el.value.slice(el.selectionStart, el.selectionEnd)
+    const text = value.trim()
+    const start = el.selectionStart + value.length - value.trimStart().length
+    select(text ? { text, start, end: start + text.length, mode: 'polish' } : undefined)
   }
   useLayoutEffect(() => {
     const el = refText.current
-    const last = memory.get(chapter)
-    if (el) {
-      el.setSelectionRange(last?.start ?? 0, last?.end ?? 0)
-      el.scrollTop = last?.scroll ?? 0
-    }
+    if (!el) return
+    const last = position(chapter, el.value)
+    el.setSelectionRange(last?.start ?? 0, last?.end ?? 0)
+    el.scrollTop = last?.scroll ?? 0
+    const flush = () => persist(chapter, el)
+    window.addEventListener('pagehide', flush)
     return () => {
-      if (el) memory.set(chapter, { start: el.selectionStart, end: el.selectionEnd, scroll: el.scrollTop })
+      clearTimeout(delayed.current)
+      window.removeEventListener('pagehide', flush)
+      flush()
     }
   }, [preview, chapter])
+  useLayoutEffect(() => {
+    const el = refText.current
+    if (!destination || !el || disabled) return
+    const { query, position: p } = destination
+    if (destination.caret !== undefined) reveal(el, destination.caret, destination.caret)
+    else if (p && p.signature === signature(el.value)) reveal(el, p.start, p.end, p.scroll)
+    else if (query) {
+      const at = el.value.toLowerCase().indexOf(query.toLowerCase())
+      if (at >= 0) reveal(el, at, at + query.length)
+      else toast('已到达章节，正文中未找到相同文字')
+    } else el.focus({ preventScroll: true })
+    arrived()
+  }, [destination, chapter, disabled, preview])
+  useEffect(() => {
+    let live = true
+    showTail([])
+    expand(false)
+    if (previous)
+      void rpcCall<ChapterPayload>('chapter.get', { bookId, chapterId: previous.id })
+        .then(({ content }) => {
+          if (live)
+            showTail(
+              content
+                .trim()
+                .split(/\r?\n+|(?<=[。！？…][”」]?)(?![”」])/u)
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .slice(-3)
+                .map((s) => s.slice(-400)),
+            )
+        })
+        .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [bookId, previous?.id, previous?.updatedAt])
+  useEffect(() => {
+    select(undefined)
+  }, [chapter, preview, disabled, find])
   useEffect(() => {
     type('')
     search(false)
@@ -120,32 +228,13 @@ export function Manuscript({
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [settings])
-  function locate(n: number, select = true) {
+  function locate(n: number) {
     const el = refText.current
     if (!el || !matches.length) return
     const at = (n + matches.length) % matches.length
     const pos = matches[at]
     move(at)
-    // Mirror wrapping so jumps also land correctly inside long Chinese paragraphs.
-    const mirror = document.createElement('div')
-    const css = getComputedStyle(el)
-    Object.assign(mirror.style, {
-      position: 'fixed',
-      left: '-10000px',
-      visibility: 'hidden',
-      whiteSpace: 'pre-wrap',
-      overflowWrap: 'anywhere',
-      width: el.clientWidth + 'px',
-      font: css.font,
-      lineHeight: css.lineHeight,
-      letterSpacing: css.letterSpacing,
-    })
-    mirror.textContent = body.slice(0, pos) + '\u200b'
-    document.body.appendChild(mirror)
-    el.scrollTop = Math.max(0, mirror.offsetHeight - el.clientHeight / 2)
-    mirror.remove()
-    if (select) el.focus({ preventScroll: true })
-    el.setSelectionRange(pos, pos + query.length)
+    reveal(el, pos, pos + query.length)
     remember()
   }
   function startFind() {
@@ -159,11 +248,11 @@ export function Manuscript({
     if (!el || disabled) return
     const start = el.selectionStart,
       end = el.selectionEnd
-    const inner = body.slice(start, end),
+    const inner = el.value.slice(start, end),
       inserted = left + inner + right
     el.focus()
     if (!document.execCommand('insertText', false, inserted))
-      setBody(body.slice(0, start) + inserted + body.slice(end))
+      setBody(el.value.slice(0, start) + inserted + el.value.slice(end))
     el.setSelectionRange(start + left.length, start + left.length + inner.length)
     remember()
   }
@@ -184,6 +273,14 @@ export function Manuscript({
         if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') {
           e.preventDefault()
           startFind()
+        }
+        if (e.key === 'Escape' && (passage || back) && !find && !settings && !e.nativeEvent.isComposing) {
+          e.stopPropagation()
+          if (passage) {
+            select(undefined)
+            refText.current?.focus()
+          } else back?.()
+          return
         }
         if (e.key === 'Escape' && (find || settings)) {
           e.stopPropagation()
@@ -207,6 +304,38 @@ export function Manuscript({
           {settings && (
             <div className="ns-pop">
               <b>排版与纸张</b>
+              <label className="ns-typewriter">
+                打字机滚动
+                <input
+                  type="checkbox"
+                  checked={typewriter}
+                  onChange={(e) => update({ typewriter: e.target.checked })}
+                />
+              </label>
+              {!preview && (
+                <div className="ns-line ns-format">
+                  {(
+                    [
+                      [Bold, '加粗', '**', '**'],
+                      [Italic, '斜体', '*', '*'],
+                      [Quote, '对白', '「', '」'],
+                      [List, '列表', '- ', ''],
+                      [SeparatorHorizontal, '分隔线', '\n\n***\n\n', ''],
+                    ] as const
+                  ).map(([Icon, title, left, right]) => (
+                    <button
+                      key={title}
+                      title={title}
+                      disabled={disabled}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => wrap(left, right)}
+                    >
+                      <Icon />
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <label>
                 字号{' '}
                 <input
@@ -249,33 +378,23 @@ export function Manuscript({
             </div>
           )}
         </div>
-        {!preview && (
-          <>
-            <i />
-            {(
-              [
-                [Bold, '加粗', '**', '**'],
-                [Italic, '斜体', '*', '*'],
-                [Quote, '对白', '「', '」'],
-                [List, '列表', '- ', ''],
-                [SeparatorHorizontal, '分隔线', '\n\n***\n\n', ''],
-              ] as const
-            ).map(([Icon, title, left, right]) => (
-              <button
-                key={title}
-                title={title}
-                disabled={disabled}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => wrap(left, right)}
-              >
-                <Icon />
-              </button>
-            ))}
-          </>
+        {back && (
+          <button className="ns-jump-back" title="返回原处 Esc" onClick={back}>
+            <Undo2 />
+            <span>返回原处</span>
+          </button>
         )}
         <span className="ns-spacer" />
-        <button title="章内查找 Ctrl+F" aria-pressed={find} onClick={() => (find ? search(false) : startFind())}>
+        <button
+          title="章内查找 Ctrl+F"
+          aria-pressed={find}
+          onClick={() => (find ? search(false) : startFind())}
+        >
           <Search />
+        </button>
+        <button aria-label="查资料" title="快速查找 Ctrl+K" onClick={() => lookup('')}>
+          <BookOpen />
+          <span>查资料</span>
         </button>
         <button title="复制正文" onClick={copy}>
           <Copy />
@@ -327,10 +446,20 @@ export function Manuscript({
           <span>
             {matches.length ? index + 1 : 0} / {matches.length}
           </span>
-          <button className="ns-icon" title="上一处" disabled={!matches.length} onClick={() => locate(index - 1)}>
+          <button
+            className="ns-icon"
+            title="上一处"
+            disabled={!matches.length}
+            onClick={() => locate(index - 1)}
+          >
             <ChevronUp />
           </button>
-          <button className="ns-icon" title="下一处" disabled={!matches.length} onClick={() => locate(index + 1)}>
+          <button
+            className="ns-icon"
+            title="下一处"
+            disabled={!matches.length}
+            onClick={() => locate(index + 1)}
+          >
             <ChevronDown />
           </button>
           <button className="ns-icon" title="关闭查找" onClick={() => search(false)}>
@@ -342,21 +471,18 @@ export function Manuscript({
         <div className="ns-page">
           <div className="ns-line ns-crumb">
             <span className="ns-truncate">{volume}</span>
-            <label className={'ns-status ' + meta.status}>
-              <select
-                aria-label="章节状态"
-                disabled={disabled}
+            <div className={'ns-status ' + meta.status}>
+              <Picker
+                name="章节状态"
                 value={meta.status}
-                onChange={(e) => change({ ...meta, status: e.target.value as Meta['status'] })}
-              >
-                {Object.entries(CHAPTER_STATUS_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {t(v.label)}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={12} />
-            </label>
+                onPick={(v) => change({ ...meta, status: v as Meta['status'] })}
+                options={Object.entries(CHAPTER_STATUS_LABELS).map(([value, v]) => ({
+                  value,
+                  label: t(v.label),
+                }))}
+                disabled={disabled}
+              />
+            </div>
           </div>
           <input
             className="ns-title"
@@ -366,6 +492,21 @@ export function Manuscript({
             onChange={(e) => change({ ...meta, title: e.target.value })}
             placeholder={t('输入章节标题…')}
           />
+          {!preview && !focus && previous && tail.length > 0 && (
+            <section className="ns-previous">
+              <button
+                className="ns-line"
+                aria-expanded={expanded}
+                title={previous.title}
+                onClick={() => expand(!expanded)}
+              >
+                <History size={15} />
+                上章末尾<span className="ns-truncate">{expanded ? previous.title : tail.at(-1)}</span>
+                {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
+              {expanded && <div className="dnp-scroll">{tail.join('\n')}</div>}
+            </section>
+          )}
           <div className={'ns-text ' + (serif ? 'serif' : '')} style={{ fontSize: size, lineHeight: height }}>
             {preview ? (
               <div className="ns-preview dnp-scroll">
@@ -374,16 +515,44 @@ export function Manuscript({
             ) : (
               <textarea
                 key={chapter}
+                data-typewriter={typewriter}
                 className="dnp-prose-textarea"
                 aria-label="章节正文"
                 placeholder="从这里写下第一行…"
                 ref={refText}
                 value={body}
-                onChange={(e) => setBody(e.target.value)}
+                onChange={(e) => {
+                  select(undefined)
+                  if (!composing.current) expand(false)
+                  setBody(e.target.value)
+                  centerCaret()
+                }}
+                onCompositionStart={() => {
+                  composing.current = true
+                  select(undefined)
+                }}
+                onCompositionEnd={() => {
+                  composing.current = false
+                  expand(false)
+                  centerCaret()
+                }}
+                onPointerUp={selection}
+                onKeyUp={(e) => {
+                  if (e.key !== 'Escape' && !e.nativeEvent.isComposing) selection()
+                }}
                 readOnly={disabled}
-                onSelect={remember}
-                onScroll={remember}
-                onBlur={remember}
+                onSelect={(e) => {
+                  remember()
+                  if (e.currentTarget.selectionStart === e.currentTarget.selectionEnd) select(undefined)
+                }}
+                onScroll={() => {
+                  remember()
+                  select(undefined)
+                }}
+                onBlur={(e) => {
+                  remember()
+                  if (!e.relatedTarget?.closest('.ns-selection')) select(undefined)
+                }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return
                   if (
@@ -407,11 +576,61 @@ export function Manuscript({
           </div>
         </div>
       </div>
+      {passage && !disabled && !preview && (
+        <div
+          ref={toolbar}
+          className="ns-selection ns-line"
+          role="group"
+          aria-label="选段工具"
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {(
+            [
+              ['polish', '润色'],
+              ['expand', '扩写'],
+              ['condense', '精简'],
+              ['rewrite', '改写'],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              onClick={() => {
+                if (passage.text.length > excerptLimit)
+                  return toast('一次最多改写 ' + excerptLimit + ' 个字符，请缩短选段')
+                rewrite({ ...passage, mode })
+              }}
+            >
+              {mode === 'polish' && <Sparkles size={15} />}
+              {label}
+            </button>
+          ))}
+          <button
+            onClick={() => {
+              lookup(passage.text.slice(0, 100))
+              select(undefined)
+            }}
+          >
+            <BookOpen size={15} />
+            查资料
+          </button>
+          <button title="收起选段工具" onClick={() => select(undefined)}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
       <footer className="ns-line">
         <TextCursorInput />
         {words.toLocaleString()} 字 <AlignLeft />
         {paragraphs} 段 <Clock3 />约 {minutes} 分钟
-        <span className="ns-spacer" /> Markdown
+        <span className="ns-spacer" />
+        {undo ? (
+          <button className="ns-link" onClick={undo}>
+            <Undo2 />
+            撤销改稿
+          </button>
+        ) : (
+          <span className="ns-hint">选中文字可改稿或查资料</span>
+        )}
       </footer>
     </main>
   )

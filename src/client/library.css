@@ -45,7 +45,7 @@
   flex-wrap: wrap;
 }
 .ns-shelf-tools label,
-.ns-shelf-tools > div {
+.ns-shelf-tools > .ns-line {
   border: 1px solid var(--dnp-border);
   background: var(--base);
   border-radius: 10px;
@@ -74,7 +74,7 @@
   height: 38px;
   cursor: pointer;
 }
-.ns-shelf-tools > div {
+.ns-shelf-tools > .ns-line {
   padding: 3px;
   gap: 2px;
 }

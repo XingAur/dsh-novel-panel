@@ -16,9 +16,9 @@ export function useTheme() {
   const [theme, set] = useState<Theme>(() => {
     try {
       const id = localStorage.getItem(storageKey)
-      return themes.find((item) => item[0] === id)?.[0] ?? 'default'
+      return themes.find((item) => item[0] === id)?.[0] ?? 'light'
     } catch {
-      return 'default'
+      return 'light'
     }
   })
   function select(id: Theme) {
@@ -101,7 +101,7 @@ export function Appearance({ theme, select }: ReturnType<typeof useTheme>) {
 }
 
 const typeKey = 'novel:appearance:typography'
-const defaults = { size: 17, height: 1.95, serif: false }
+const defaults = { size: 18, height: 1.95, serif: false, typewriter: false }
 
 function loadTypography() {
   try {
@@ -116,6 +116,7 @@ function loadTypography() {
           ? (value.height as number)
           : defaults.height,
       serif: value?.serif === true,
+      typewriter: value?.typewriter === true,
     }
   } catch {
     return defaults

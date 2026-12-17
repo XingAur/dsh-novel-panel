@@ -1,3 +1,4 @@
+import controls from './controls.css'
 import studio from './studio.css'
 import library from './library.css'
 import release from './release.css'
@@ -314,7 +315,7 @@ export function ensureStyles(): void {
   if (typeof document === 'undefined') return
   const el = document.getElementById(STYLE_ID) ?? document.createElement('style')
   el.id = STYLE_ID
-  const css = CSS + studio + library + release
+  const css = CSS + studio + library + release + controls
   if (el.textContent !== css) el.textContent = css
   if (!el.parentNode) document.head.appendChild(el)
 }

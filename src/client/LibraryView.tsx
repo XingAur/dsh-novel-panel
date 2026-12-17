@@ -1,3 +1,4 @@
+import { Picker } from './Picker.tsx'
 import { label as translate } from './labels.ts'
 import {
   LayoutGrid,
@@ -25,6 +26,7 @@ interface Props {
   onEditBook: (book: LibraryIndex['books'][number]) => void
   showGoal: boolean
   currentChapter?: string
+  excerpt?: string
   dataDir: string
   todayWords: number
   library: LibraryIndex
@@ -35,7 +37,10 @@ interface Props {
   onToast: (msg: string) => void
 }
 
-function buildHeatmapDays(dailyWords: Record<string, number>, days = 84): Array<{ date: string; words: number }> {
+function buildHeatmapDays(
+  dailyWords: Record<string, number>,
+  days = 84,
+): Array<{ date: string; words: number }> {
   const out: Array<{ date: string; words: number }> = []
   const now = Date.now() + 8 * 3600_000
   for (let i = days - 1; i >= 0; i -= 1) {
@@ -62,6 +67,7 @@ export function LibraryView({
   dataDir,
   showGoal,
   currentChapter,
+  excerpt,
   todayWords,
   library,
   activeBook,
@@ -130,7 +136,10 @@ export function LibraryView({
     () => Math.max(library.dailyGoal, ...heatmap.map((d) => d.words), 1),
     [heatmap, library.dailyGoal],
   )
-  const totalWordsAll = useMemo(() => library.books.reduce((sum, b) => sum + b.totalWords, 0), [library.books])
+  const totalWordsAll = useMemo(
+    () => library.books.reduce((sum, b) => sum + b.totalWords, 0),
+    [library.books],
+  )
   const totalChaptersAll = useMemo(
     () => library.books.reduce((sum, b) => sum + b.chapterCount, 0),
     [library.books],
@@ -190,7 +199,10 @@ export function LibraryView({
     const val = Math.max(100, Math.floor(Number(goalInput) || 3000))
     setBusy(true)
     try {
-      const res = await rpcCall<{ library: LibraryIndex }>('books', { action: 'set-daily-goal', dailyGoal: val })
+      const res = await rpcCall<{ library: LibraryIndex }>('books', {
+        action: 'set-daily-goal',
+        dailyGoal: val,
+      })
       onLibraryChanged(res.library)
       onToast(`每日目标已更新为 ${val} 字`)
     } catch (e) {
@@ -292,12 +304,22 @@ export function LibraryView({
         {library.books.length === 0 && !creating && (
           <div className="dnp-hero">
             <div
-              style={{ fontSize: 12, fontWeight: 600, color: T.accent, letterSpacing: '0.06em', marginBottom: 8 }}
+              style={{
+                fontSize: 12,
+                fontWeight: 600,
+                color: T.accent,
+                letterSpacing: '0.06em',
+                marginBottom: 8,
+              }}
             >
               小说工作台
             </div>
-            <h2 style={{ margin: '0 0 10px', fontSize: 24, fontWeight: 700 }}>{translate('开始写第一部作品')}</h2>
-            <p style={{ margin: '0 auto 22px', maxWidth: 520, fontSize: 13.5, color: T.dim, lineHeight: 1.7 }}>
+            <h2 style={{ margin: '0 0 10px', fontSize: 24, fontWeight: 700 }}>
+              {translate('开始写第一部作品')}
+            </h2>
+            <p
+              style={{ margin: '0 auto 22px', maxWidth: 520, fontSize: 13.5, color: T.dim, lineHeight: 1.7 }}
+            >
               从新建作品开始，或打开示例体验章节编辑、人物设定和伏笔管理。正文与设定保存在本地书库。
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -346,7 +368,11 @@ export function LibraryView({
               </div>
               <div>
                 <label className="dnp-label">目标总字数</label>
-                <input className="dnp-input" value={newTarget} onChange={(e) => setNewTarget(e.target.value)} />
+                <input
+                  className="dnp-input"
+                  value={newTarget}
+                  onChange={(e) => setNewTarget(e.target.value)}
+                />
               </div>
             </div>
             <div style={{ marginBottom: 12 }}>
@@ -388,21 +414,31 @@ export function LibraryView({
                 )}
               </label>
               <span className="ns-spacer" />
-              <select
-                className="dnp-select"
-                aria-label="作品排序"
+              <Picker
+                name="作品排序"
                 value={sort}
-                onChange={(e) => order(e.target.value)}
-              >
-                <option value="recent">最近更新</option>
-                <option value="title">书名排序</option>
-                <option value="words">字数最多</option>
-              </select>
+                onPick={order}
+                options={[
+                  { value: 'recent', label: '最近更新' },
+                  { value: 'title', label: '书名排序' },
+                  { value: 'words', label: '字数最多' },
+                ]}
+              />
               <div className="ns-line">
-                <button className="ns-icon" title="卡片视图" aria-pressed={!list} onClick={() => setList(false)}>
+                <button
+                  className="ns-icon"
+                  title="卡片视图"
+                  aria-pressed={!list}
+                  onClick={() => setList(false)}
+                >
                   <LayoutGrid />
                 </button>
-                <button className="ns-icon" title="列表视图" aria-pressed={list} onClick={() => setList(true)}>
+                <button
+                  className="ns-icon"
+                  title="列表视图"
+                  aria-pressed={list}
+                  onClick={() => setList(true)}
+                >
                   <Rows3 />
                 </button>
               </div>
@@ -417,7 +453,8 @@ export function LibraryView({
                 </div>
               )}
               {visible.map((b) => {
-                const pct = b.targetWords > 0 ? Math.min(100, Math.floor((b.totalWords / b.targetWords) * 100)) : 0
+                const pct =
+                  b.targetWords > 0 ? Math.min(100, Math.floor((b.totalWords / b.targetWords) * 100)) : 0
                 const current = b.id === activeBook?.id
                 const edit = () => onEditBook(b)
                 const disabled = busy || !!metaDraft
@@ -463,7 +500,14 @@ export function LibraryView({
                         {b.genre && <small className="ns-truncate">{b.genre}</small>}
                         <small>{translate(BOOK_STATUS_LABELS[b.status] ?? b.status)}</small>
                       </div>
-                      <p title={b.blurb}>{b.blurb || '暂无简介'}</p>
+                      {current && currentChapter ? (
+                        <p className="ns-continue" title={b.blurb}>
+                          <strong className="ns-truncate">上次写到 · {currentChapter}</strong>
+                          {excerpt || b.blurb || '从第一句开始'}
+                        </p>
+                      ) : (
+                        <p title={b.blurb}>{b.blurb || '暂无简介'}</p>
+                      )}
                       <div className="ns-shelf-progress">
                         <div className="ns-line">
                           <span>
@@ -534,7 +578,9 @@ export function LibraryView({
         {/* 12-week Heatmap + Daily Goal */}
         {library.books.length > 0 && (
           <div className="dnp-card">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+            <div
+              style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}
+            >
               <strong style={{ fontSize: 13.5 }}>{translate('近 12 周创作热力图')}</strong>
               <small className="ns-quiet">
                 今日 {fmtWords(todayWords)} / {fmtWords(library.dailyGoal)} 字 · 连续写作 {streak} 天
@@ -658,24 +704,21 @@ export function LibraryView({
                   </div>
                   <div>
                     <label className="dnp-label">{translate('连载状态')}</label>
-                    <select
-                      className="dnp-select"
+                    <Picker
+                      name="连载状态"
                       value={metaDraft.status}
-                      onChange={(e) => setMetaDraft({ ...metaDraft, status: e.target.value as BookStatus })}
-                    >
-                      {Object.entries(BOOK_STATUS_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
+                      onPick={(v) => setMetaDraft({ ...metaDraft, status: v as BookStatus })}
+                      options={Object.entries(BOOK_STATUS_LABELS).map(([value, v]) => ({ value, label: v }))}
+                    />
                   </div>
                   <div>
                     <label className="dnp-label">{translate('目标字数')}</label>
                     <input
                       className="dnp-input"
                       value={metaDraft.targetWords}
-                      onChange={(e) => setMetaDraft({ ...metaDraft, targetWords: Number(e.target.value) || 0 })}
+                      onChange={(e) =>
+                        setMetaDraft({ ...metaDraft, targetWords: Number(e.target.value) || 0 })
+                      }
                     />
                   </div>
                 </div>

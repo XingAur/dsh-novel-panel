@@ -62,16 +62,16 @@
 .ns-release-select {
   border-bottom: 1px solid var(--dnp-border);
 }
-.ns-release-select select {
+.ns-release-select > .ns-picker {
   flex: 1 1 0;
   min-width: 0;
   max-width: 100%;
   cursor: pointer;
 }
-.ns-release-select select:nth-child(2) {
+.ns-release-select > .ns-picker:nth-child(2) {
   flex-grow: 1.35;
 }
-.ns-release-select > div {
+.ns-release-select > .ns-line {
   gap: 2px;
 }
 .ns-publication-title {
@@ -134,7 +134,6 @@
   margin: 18px 0 12px;
   font-size: 14px;
 }
-.ns-release-side .dnp-btn-primary,
 .ns-release-side > section > .dnp-btn {
   width: 100%;
   min-height: 40px;
@@ -154,13 +153,13 @@
 .ns-pub-actions {
   flex-wrap: wrap;
 }
-.ns-pub-actions .dnp-input {
+.ns-pub-actions > .dnp-input {
   flex: 1 1 174px;
   min-width: 0;
   width: auto;
   min-height: 36px;
 }
-.ns-pub-actions .dnp-btn {
+.ns-pub-actions > .dnp-btn {
   min-height: 36px;
   color: var(--dnp-accent);
   border-color: var(--dnp-border-strong);
@@ -249,10 +248,10 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .ns-release-select select:first-child {
+  .ns-release-select > .ns-picker:first-child {
     grid-column: 1/-1;
   }
-  .ns-release-paper .ns-release-select select {
+  .ns-release-paper .ns-release-select > .ns-picker {
     width: 100%;
   }
   .ns-release-paper {

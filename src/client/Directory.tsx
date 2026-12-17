@@ -4,6 +4,7 @@ import {
   ArrowUp,
   BookOpen,
   CheckCircle2,
+  Columns3,
   ChevronDown,
   ChevronRight,
   CircleDashed,
@@ -32,6 +33,7 @@ interface Props {
   goal: number
   select: (id: string) => void
   search: (key: string) => void
+  board: () => void
   add: (vol?: string) => void
   rename: (v: BookData['volumes'][number]) => void
   volume: () => void
@@ -48,6 +50,7 @@ export function Directory({
   goal,
   select,
   search,
+  board,
   add,
   volume,
   rename,
@@ -171,6 +174,10 @@ export function Directory({
         <div className="ns-book-stats">
           <span className="ns-truncate">{book.genre || '小说'}</span>
           {book.chapters.length} 章 · {fmtWords(total)} 字
+          <button className="ns-link" title="章节看板" aria-label="章节看板" onClick={board}>
+            <Columns3 size={14} />
+            看板
+          </button>
         </div>
         <div className="ns-search">
           <Search />
@@ -221,7 +228,9 @@ export function Directory({
                       aria-expanded={!shut}
                       onClick={() => {
                         toggle(
-                          collapsed.includes(v.id) ? collapsed.filter((x) => x !== v.id) : [...collapsed, v.id],
+                          collapsed.includes(v.id)
+                            ? collapsed.filter((x) => x !== v.id)
+                            : [...collapsed, v.id],
                         )
                       }}
                     >

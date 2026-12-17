@@ -1,0 +1,298 @@
+/* Shared workbench controls, independent of native OS menu colors. */
+.dnp-root :is(.dnp-scroll, .ns-inside, .ns-tree, .ns-write-body, textarea) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dnp-dim) 36%, transparent) transparent;
+}
+.dnp-root :is(.dnp-scroll, .ns-inside, .ns-tree, .ns-write-body, textarea):hover {
+  scrollbar-color: color-mix(in srgb, var(--dnp-dim) 60%, transparent) transparent;
+}
+.ns-picker {
+  min-width: 0;
+  position: relative;
+  font-weight: 400;
+}
+.ns-picker .ns-trigger,
+.ns-pub-actions .ns-date-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  min-width: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ns-picker .ns-trigger > svg,
+.ns-editable button svg,
+.ns-date-trigger svg {
+  color: var(--dnp-dim);
+  flex: none;
+}
+.ns-picker .ns-trigger[aria-expanded='true'] > svg,
+.ns-editable:has([aria-expanded='true']) button svg {
+  transform: rotate(180deg);
+  color: var(--dnp-accent);
+}
+.dnp-root .ns-picker .ns-trigger:not(:disabled):hover,
+.dnp-root .ns-date-trigger:hover {
+  border-color: color-mix(in srgb, var(--dnp-accent) 46%, var(--dnp-border));
+}
+.dnp-root .ns-picker .ns-trigger[aria-expanded='true'],
+.dnp-root .ns-picker .ns-trigger:focus-visible,
+.dnp-root .ns-date-trigger:focus-visible {
+  outline: none;
+  border-color: var(--dnp-accent);
+  box-shadow: 0 0 0 3px var(--dnp-accent-soft);
+}
+.dnp-root .ns-picker button.ns-trigger:focus:not(:focus-visible, [aria-expanded='true']) {
+  box-shadow: none;
+  border-color: var(--dnp-border);
+}
+.dnp-root .ns-status .ns-trigger {
+  min-height: 23px;
+  gap: 4px;
+  line-height: 1.45;
+  font-size: 12px;
+  color: inherit;
+  border-radius: 6px;
+}
+.ns-status .ns-trigger svg {
+  color: inherit;
+  width: 13px;
+  height: 13px;
+}
+.ns-editable {
+  position: relative;
+}
+.ns-picker .ns-editable input {
+  padding-right: 30px;
+  cursor: text;
+}
+.ns-editable > button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 30px;
+}
+.dnp-root .ns-options {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  z-index: 1000;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  padding: 5px;
+  overflow: hidden;
+  color: var(--dnp-ink);
+  font: 400 13px/1.55 var(--sans);
+  letter-spacing: normal;
+  background: var(--base);
+  border: 1px solid var(--dnp-border-strong);
+  border-radius: 13px;
+  box-shadow:
+    0 12px 36px -6px #13264230,
+    0 2px 6px #0c203410;
+}
+.ns-options .ns-option-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ns-options [role='option'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  min-height: 35px;
+  border-radius: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  text-align: left;
+}
+.ns-option-list [role='option'] span {
+  min-width: 0;
+}
+.ns-option-list [role='option'][data-active='true'],
+.ns-option-list[data-keyboard='false'] [role='option']:hover {
+  background: var(--dnp-hover);
+}
+.ns-option-list [role='option'][aria-selected='true'] {
+  background: var(--dnp-accent-soft);
+  color: var(--dnp-accent);
+  font-weight: 600;
+}
+.ns-option-list [role='option'][data-active='true'] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dnp-accent) 42%, transparent);
+}
+.ns-option-list[data-keyboard='false']:has([role='option']:hover)
+  [role='option'][data-active='true']:not(:hover) {
+  box-shadow: none;
+}
+.ns-option-list[data-keyboard='false']:has([role='option']:hover)
+  [role='option'][data-active='true'][aria-selected='false']:not(:hover) {
+  background: none;
+}
+.ns-options .ns-group-title,
+.ns-option-empty {
+  font-size: 12px;
+  color: var(--dnp-dim);
+  padding: 8px 10px 5px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ns-option-list > div + div > .ns-group-title {
+  border-top: 1px solid var(--dnp-border);
+  margin-top: 4px;
+}
+.dnp-root .ns-options .ns-option-search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: none;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--dnp-border);
+  margin: 0 0 4px;
+  color: var(--dnp-dim);
+  background: transparent;
+  border-radius: 0;
+  width: 100%;
+}
+.ns-options .ns-option-search input {
+  width: 100%;
+  min-width: 0;
+  outline: none;
+  color: var(--dnp-ink);
+  border: 0;
+  background: none;
+  font-weight: 400;
+}
+.dnp-root .ns-pub-actions .ns-date-trigger {
+  justify-content: flex-start;
+  font-variant-numeric: tabular-nums;
+  gap: 7px;
+}
+.ns-date-trigger > span {
+  color: var(--dnp-dim);
+}
+.ns-month {
+  margin-bottom: 12px;
+}
+.ns-month .ns-link {
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: var(--dnp-accent-soft);
+}
+.ns-calendar .ns-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+}
+.ns-calendar .ns-days small {
+  padding-bottom: 6px;
+  font-size: 12px;
+}
+.ns-calendar .ns-days button {
+  position: relative;
+  border-radius: 9px;
+  min-height: 34px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ns-days button[data-other='true'] {
+  color: var(--dnp-dim);
+}
+.ns-days button[data-today='true']:after {
+  content: '';
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  bottom: 2px;
+  border-radius: 50%;
+  left: calc(50% - 2px);
+  background: currentColor;
+}
+.ns-days button:enabled:hover {
+  background: var(--dnp-hover);
+  color: var(--dnp-accent);
+}
+.ns-calendar .ns-days button[aria-pressed='true'] {
+  background: var(--button);
+  color: var(--button-ink);
+  opacity: 1;
+}
+.ns-calendar .ns-days button:focus-visible {
+  outline-color: var(--dnp-ink);
+}
+.ns-date-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin: 15px 0 10px;
+  border-top: 1px solid var(--dnp-border);
+  padding-top: 15px;
+}
+.ns-clock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid var(--dnp-border);
+  color: var(--dnp-dim);
+}
+.ns-clock input {
+  background: var(--tint);
+  border: none;
+  outline: none;
+  padding: 4px 0;
+  text-align: center;
+  color: var(--dnp-ink);
+  width: 32px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ns-clock input:focus {
+  box-shadow: 0 0 0 2px var(--dnp-accent-soft);
+  color: var(--dnp-accent);
+}
+.ns-clock svg {
+  margin-right: 5px;
+}
+.ns-calendar small.ns-date-invalid {
+  color: var(--dnp-err);
+}
+@media (max-width: 360px) {
+  .ns-date-fields {
+    grid-template-columns: 1fr;
+  }
+  .ns-clock {
+    padding: 5px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ns-picker .ns-trigger svg,
+  .ns-editable button svg {
+    transition: transform 0.15s ease;
+  }
+  .ns-options {
+    animation: ns-option-enter 0.12s ease-out;
+  }
+  @keyframes ns-option-enter {
+    from {
+      opacity: 0;
+      transform: translateY(2px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

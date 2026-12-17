@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { persist, position, replacePassage } from '../src/client/reading.ts'
 import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 import React from 'react'
@@ -138,6 +139,23 @@ test.after(() => {
   act(() => root.unmount())
   rmSync(dir, { recursive: true, force: true })
 })
+test('resume only restores positions for the matching workspace and text without caching the prose', () => {
+  const value = '风过长街，雨停了。'
+  const editor = { value, selectionStart: 1, selectionEnd: 3, scrollTop: 112 }
+  persist('scope:book:chapter', editor)
+  assert.doesNotMatch(cache.get('novel:position:scope:book:chapter'), /风过/)
+  assert.equal(position('scope:book:chapter', value).scroll, 112)
+  assert.equal(position('scope:book:chapter', '雨过长街，雨停了。'), undefined)
+  assert.equal(position('another:book:chapter', value), undefined)
+  for (let i = 0; i < 102; i++) persist('other:' + i, editor)
+  assert.equal(position('scope:book:chapter', value).start, 1)
+})
+test('range replacement preserves surrounding CRLF, handles surrogate pairs and rejects stale ranges', () => {
+  const original = '甲\r\n🌊雨\r\n风\r\n乙'
+  assert.equal(replacePassage(original, 4, 7, '雨\n风', '云\n雷'), '甲\r\n🌊云\r\n雷\r\n乙')
+  assert.equal(replacePassage(original, 4, 7, '雨\n光', '替换'), undefined)
+  assert.equal(replacePassage(original, 4, 7, '雨\n风', '  '), undefined)
+})
 test('dirty sync persists before reload', async () => {
   type('new text before sync')
   await sync()
@@ -243,13 +261,57 @@ test('search text transfers from directory to full book results', async () => {
   act(() => input().props.onChange({ target: { value: key } }))
   assert.equal(root.root.findAllByProps({ className: 'dnp-chapter-row' }).length, 0)
   await press('搜索全文')
-  const dialog = root.root.findByProps({ role: 'dialog' })
+  const dialog = root.root.findByType('dialog')
   assert.equal(dialog.findByType('input').props.value, key)
-  assert.ok(dialog.findAllByType('button').some((x) => x.children.includes(book.chapters[0].title)))
-  await press('关闭')
+  assert.ok(
+    dialog
+      .findAllByType('button')
+      .some((x) => x.findAllByType('span').some((s) => s.children.includes(book.chapters[0].title))),
+  )
+  await press('关闭快速查找')
   act(() => input().props.onChange({ target: { value: '' } }))
 })
 
+test('chapter board filters and navigates, then returns to the saved chapter', async () => {
+  await press('章节看板')
+  const input = root.root.findByProps({ 'aria-label': '筛选看板' })
+  act(() => input.props.onChange({ target: { value: book.chapters[1].title } }))
+  const cards = root.root.findByProps({ className: 'ns-lanes' }).findAllByType('button')
+  assert.equal(cards.length, 1)
+  act(() => cards[0].props.onClick())
+  await settle()
+  assert.equal(root.root.findByProps({ 'aria-label': '章节标题' }).props.value, book.chapters[1].title)
+  assert.ok(btn('上章末尾'))
+  act(() => root.root.findByProps({ title: '返回原处 Esc' }).props.onClick())
+  await settle()
+  assert.equal(prose().value, read())
+})
+test('scene tasks are stored only in the outline and publication checks do not change the draft', async () => {
+  const before = read()
+  const tasks = () => root.root.findByProps({ className: 'ns-tasks' }).findAllByType('button')
+  act(() => tasks()[0].props.onClick())
+  clickSave()
+  await settle()
+  assert.match((await dispatch('chapter.get', { bookId, chapterId })).chapter.outline, /^\[x\] /)
+  assert.equal(read(), before)
+  await press('发布')
+  const check = root.root.findByProps({ className: 'dnp-card ns-checklist' })
+  assert.ok(check.findAllByType('button').some((b) => b.children.includes('2 个场景未勾选')))
+  assert.equal(root.root.findByProps({ 'aria-label': '发布正文预览' }).props.value, before)
+  await press('返回写作')
+  assert.equal(tasks()[0].props['aria-pressed'], true)
+  assert.equal(prose().value, before)
+})
+test('quick lookup opens a scoped character card and returns without touching prose', async () => {
+  const before = read()
+  await press('查资料')
+  const query = root.root.findByProps({ 'aria-label': '快速查找', className: 'dnp-input' })
+  act(() => query.props.onChange({ target: { value: '@林渊' } }))
+  act(() => query.props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {} }))
+  assert.equal(root.root.findByType('dialog').findByType('h3').children[0], '林渊')
+  await press('回到原文')
+  assert.equal(prose().value, before)
+})
 test('inline chapter plan edits persist without changing the prose', async () => {
   const before = read()
   act(() => root.root.findByProps({ title: '编辑本章目标' }).props.onClick())
@@ -284,7 +346,10 @@ test('filter plot threads by related person and default new clues to the active 
   act(() => search().props.onChange({ target: { value: '' } }))
   assert.equal(cards().length, before)
   await press('+ 记录伏笔')
-  assert.equal(root.root.findAllByProps({ list: 'dnp-chapters' })[0].props.value, book.chapters[0].title)
+  assert.equal(
+    root.root.findByProps({ role: 'combobox', 'aria-label': '埋设章节' }).props.value,
+    book.chapters[0].title,
+  )
   await press('取消')
   await press('写作')
 })
@@ -293,7 +358,7 @@ test('appearance is scoped to this panel and keeps all five modes across renders
   const theme = () => root.root.findByProps({ className: 'dnp-root' }).props['data-novel-theme']
   const before = read()
   const count = saves.length
-  assert.equal(theme(), 'default')
+  assert.equal(theme(), 'light')
   for (const [label, id] of [
     ['晴空蓝', 'light'],
     ['OLED 真黑', 'oled'],
@@ -416,11 +481,18 @@ test('themed identity, volume, recycle and publish controls', async () => {
   await press('番茄小说')
   assert.equal(links()[0], 'https://fanqienovel.com/writer/zone')
   assert.equal(root.root.findByProps({ 'aria-label': '发布正文预览' }).props.value, before)
-  act(() =>
-    root.root
-      .findByProps({ 'aria-label': '本地提醒时间' })
-      .props.onChange({ target: { value: '2099-11-11T12:00' } }),
-  )
+  await press('本地提醒时间')
+  const field = (name, value) =>
+    act(() => root.root.findByProps({ 'aria-label': name }).props.onChange({ target: { value } }))
+  field('提醒日期', '2099-02-29')
+  assert.equal(btn('确认时间').props.disabled, true)
+  field('提醒日期', '2099-11-11')
+  field('提醒小时', '24')
+  assert.equal(btn('确认时间').props.disabled, true)
+  field('提醒小时', '12')
+  field('提醒分钟', '00')
+  assert.equal(btn('确认时间').props.disabled, false)
+  act(() => root.root.findByType('form').props.onSubmit({ preventDefault() {} }))
   await press('添加提醒')
   await press('返回写作')
   await press('发布')
@@ -460,7 +532,9 @@ test('publish page follows selected chapter, preserves pending text, opens the r
   await press('起点中文网')
   await press('下一章')
   assert.notEqual(preview(), text)
-  const reminder = root.root.findAllByType('button').find((x) => x.props['aria-label']?.startsWith('查看提醒 '))
+  const reminder = root.root
+    .findAllByType('button')
+    .find((x) => x.props['aria-label']?.startsWith('查看提醒 '))
   await press(reminder.props['aria-label'])
   assert.equal(preview(), text)
   assert.equal(btn('番茄小说').props['aria-pressed'], true)
@@ -471,9 +545,10 @@ test('publish page follows selected chapter, preserves pending text, opens the r
   act(() => root.root.findByProps({ title: '列表视图' }).props.onClick())
   await press('前往发布 书架新标题')
   assert.equal(preview(), text)
-  act(() =>
-    root.root.findByProps({ 'aria-label': '发布作品' }).props.onChange({ target: { value: second.book.id } }),
-  )
+  await press('发布作品')
+  const selected = root.root.findByProps({ role: 'option', 'aria-selected': true })
+  assert.equal(selected.props['aria-label'], '书架新标题')
+  act(() => root.root.findByProps({ role: 'option', 'aria-label': second.book.title }).props.onClick())
   await settle()
   assert.equal(preview(), '')
   assert.equal(selectCh().value, second.book.chapters[0].id)
@@ -490,9 +565,41 @@ test('a failed book switch keeps the publication preview attached to the origina
   const original = preview()
   assert.notEqual(active, bookId)
   mode = 'switch-failed'
-  act(() => bookSelect().onChange({ target: { value: bookId } }))
+  await press('发布作品')
+  act(() => root.root.findByProps({ role: 'option', 'aria-label': '书架新标题' }).props.onClick())
   await settle()
   mode = ''
   assert.equal(bookSelect().value, active)
   assert.equal(preview(), original)
+})
+
+test('theme pickers support grouped options, keyboard selection and escape without committing', async () => {
+  assert.equal(root.root.findAllByType('select').length, 0)
+  await press('发布作品')
+  const key = (key) =>
+    act(() =>
+      btn('发布作品').parent.props.onKeyDown({
+        key,
+        nativeEvent: {},
+        preventDefault() {},
+        stopPropagation() {},
+      }),
+    )
+  const before = btn('发布作品').props.value
+  const options = root.root.findAllByProps({ role: 'option' })
+  assert.equal(options.length, 2)
+  const move = options[0].props['aria-selected'] ? 'End' : 'Home'
+  key(move)
+  key('Escape')
+  assert.equal(btn('发布作品').props.value, before)
+  assert.equal(btn('发布作品').props['aria-expanded'], false)
+  await press('发布作品')
+  key(move)
+  key('Enter')
+  await settle()
+  assert.equal(btn('发布作品').props.value, bookId)
+  await press('发布章节')
+  assert.equal(root.root.findAllByProps({ className: 'ns-group-title' }).length, 2)
+  assert.equal(root.root.findAllByProps({ role: 'option', 'aria-selected': true }).length, 1)
+  assert.equal(root.root.findAllByProps({ role: 'option' }).length, 3)
 })

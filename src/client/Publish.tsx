@@ -1,3 +1,6 @@
+import { localTime, ReminderTime } from './ReminderTime.tsx'
+import { Picker } from './Picker.tsx'
+import { beats } from './reading.ts'
 import { useEffect, useState } from 'react'
 import {
   Bell,
@@ -39,11 +42,6 @@ function read(key: string): Reminder[] {
     throw new Error('invalid reminders')
   return rows
 }
-function localTime(time: number) {
-  const d = new Date(time)
-  return new Date(time - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-}
-
 export function useReminders(scope: string, toast: (msg: string) => void) {
   const key = 'novel:publish:' + scope
   const [rows, list] = useState<Reminder[]>([])
@@ -95,7 +93,7 @@ type Props = {
   platform: number
   choose: (platform: number) => void
   select: (bookId: string, chapterId?: string, site?: number) => void
-  edit: () => void
+  edit: (query?: string) => void
 }
 
 export function Publish({ draft, book, library, reminders, platform, choose, select, edit }: Props) {
@@ -105,6 +103,16 @@ export function Publish({ draft, book, library, reminders, platform, choose, sel
   const [error, warn] = useState('')
   const site = sites[platform]
   const body = draft?.content ?? ''
+  const unfinished = beats(draft?.meta.outline || '').filter((t) => !t.done)
+  const marker = body.match(/待补(?:充)?|待完善|待定稿|TODO\b|FIXME\b|【此处[^】]*】/i)?.[0]
+  const format = body.match(/^(?:#{1,6}\s+|\x60{3})|\*\*[^\n*]+\*\*/m)?.[0]
+  const issues = [
+    ...(!body.trim() ? [{ label: '正文为空', query: '' }] : []),
+    ...(marker ? [{ label: '找到占位标记「' + marker.slice(0, 16) + '」', query: marker }] : []),
+    ...(format ? [{ label: '检查 Markdown 格式', query: format }] : []),
+    ...(draft?.meta.status !== 'done' ? [{ label: '章节尚未定稿', query: '' }] : []),
+    ...(unfinished.length ? [{ label: unfinished.length + ' 个场景未勾选', query: '' }] : []),
+  ]
   const index = book.chapters.findIndex((c) => c.id === draft?.chapterId)
   const status = draft && CHAPTER_STATUS_LABELS[draft.meta.status]
   function matches(r: Reminder) {
@@ -137,7 +145,13 @@ export function Publish({ draft, book, library, reminders, platform, choose, sel
         )
       else {
         const at = Date.parse(time)
-        if (!draft || !Number.isFinite(at) || at <= Date.now() || at > 253402300799999)
+        if (
+          !draft ||
+          !Number.isFinite(at) ||
+          localTime(at) !== time ||
+          at <= Date.now() ||
+          at > 253402300799999
+        )
           return warn('请选择将来的提醒时间')
         next = items.filter((r) => !matches(r))
         next.push({
@@ -175,44 +189,30 @@ export function Publish({ draft, book, library, reminders, platform, choose, sel
             <BookOpen />
             <h2>章节预览</h2>
             <span className="ns-spacer" />
-            <button className="ns-line ns-text-action" onClick={edit}>
+            <button className="ns-line ns-text-action" onClick={() => edit()}>
               <PenLine />
               返回写作
             </button>
           </header>
           <div className="ns-release-select ns-line">
-            <select
-              className="dnp-select"
-              aria-label="发布作品"
+            <Picker
+              name="发布作品"
               value={book.id}
-              onChange={(e) => select(e.target.value)}
-            >
-              {library.books.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.title}
-                </option>
-              ))}
-            </select>
-            <select
-              className="dnp-select"
-              aria-label="发布章节"
+              onPick={(id) => select(id)}
+              options={library.books.map((b) => ({ value: b.id, label: b.title }))}
+            />
+            <Picker
+              name="发布章节"
               value={draft?.chapterId ?? ''}
+              onPick={(id) => select(book.id, id)}
+              options={book.volumes.flatMap((v) =>
+                book.chapters
+                  .filter((c) => c.volumeId === v.id)
+                  .map((c) => ({ value: c.id, label: c.title, group: v.title })),
+              )}
               disabled={!book.chapters.length}
-              onChange={(e) => select(book.id, e.target.value)}
-            >
-              {!book.chapters.length && <option value="">暂无章节</option>}
-              {book.volumes.map((v) => (
-                <optgroup label={v.title} key={v.id}>
-                  {book.chapters
-                    .filter((c) => c.volumeId === v.id)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.title}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
+              placeholder="暂无章节"
+            />
             <div className="ns-line">
               <button
                 className="ns-icon"
@@ -273,13 +273,33 @@ export function Publish({ draft, book, library, reminders, platform, choose, sel
           ) : (
             <div className="ns-empty">
               <strong>这部作品还没有章节</strong>
-              <button className="dnp-btn" onClick={edit}>
+              <button className="dnp-btn" onClick={() => edit()}>
                 前往写作
               </button>
             </div>
           )}
         </div>
         <aside className="ns-release-side dnp-scroll">
+          {draft && (
+            <section className="dnp-card ns-checklist">
+              <h2 className="ns-line">
+                <Check />
+                发布前检查
+              </h2>
+              {!issues.length ? (
+                <p>未发现待处理项，请核对最终排版。</p>
+              ) : (
+                issues.map(({ label, query }) => (
+                  <button className="ns-line" key={label} onClick={() => edit(query)}>
+                    {label}
+                    <span className="ns-spacer" />
+                    <small>{query ? '定位' : '返回修改'}</small>
+                    <ArrowRight size={14} />
+                  </button>
+                ))
+              )}
+            </section>
+          )}
           <section className="dnp-card">
             <h2 className="ns-line">
               <Send />
@@ -346,13 +366,11 @@ export function Publish({ draft, book, library, reminders, platform, choose, sel
             {draft && (
               <>
                 <div className="ns-line ns-pub-actions">
-                  <input
-                    type="datetime-local"
-                    aria-label="本地提醒时间"
-                    className="dnp-input"
+                  <ReminderTime
+                    key={JSON.stringify([book.id, draft.chapterId, platform])}
                     value={time}
-                    onChange={(e) => {
-                      schedule(e.target.value)
+                    onPick={(value) => {
+                      schedule(value)
                       warn('')
                     }}
                   />

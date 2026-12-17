@@ -1,3 +1,4 @@
+import { Picker, chapterOptions } from './Picker.tsx'
 import { RemoveEntry } from './RemoveEntry.tsx'
 import { label as translate } from './labels.ts'
 import { useMemo, useState, type ReactNode } from 'react'
@@ -24,7 +25,14 @@ const emptyThread = (): PlotThread => ({
   relatedCharacters: [],
 })
 
-export function ThreadsView({ activeChapterId, chapters, bookId, threads, onUpdated, onToast }: Props): ReactNode {
+export function ThreadsView({
+  activeChapterId,
+  chapters,
+  bookId,
+  threads,
+  onUpdated,
+  onToast,
+}: Props): ReactNode {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'all' | ThreadStatus>('all')
   const [editing, setEditing] = useState<PlotThread | null>(null)
@@ -166,18 +174,18 @@ export function ThreadsView({ activeChapterId, chapters, bookId, threads, onUpda
           </button>
         </div>
 
-        <datalist id="dnp-chapters">
-          {chapters.map((c) => (
-            <option key={c.id} value={c.title} />
-          ))}
-        </datalist>
         {editing && (
           <div className="dnp-card" style={{ marginBottom: 16 }}>
             <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 12 }}>
               {editing.id ? '编辑伏笔' : '新增伏笔线索'}
             </div>
             <div
-              style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr 130px', gap: 10, marginBottom: 10 }}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1.5fr 1fr 1fr 130px',
+                gap: 10,
+                marginBottom: 10,
+              }}
             >
               <div>
                 <label className="dnp-label">{translate('伏笔标题 *')}</label>
@@ -190,37 +198,37 @@ export function ThreadsView({ activeChapterId, chapters, bookId, threads, onUpda
               </div>
               <div>
                 <label className="dnp-label">{translate('埋设章节')}</label>
-                <input
-                  className="dnp-input"
-                  list="dnp-chapters"
+                <Picker
+                  name="埋设章节"
+                  editable
                   value={editing.plantedAt}
-                  onChange={(e) => setEditing({ ...editing, plantedAt: e.target.value })}
+                  onPick={(v) => setEditing({ ...editing, plantedAt: v })}
+                  options={chapterOptions(chapters)}
                   placeholder="如：第一章"
                 />
               </div>
               <div>
                 <label className="dnp-label">{translate('预计回收')}</label>
-                <input
-                  className="dnp-input"
-                  list="dnp-chapters"
+                <Picker
+                  name="预计回收"
+                  editable
                   value={editing.targetAt}
-                  onChange={(e) => setEditing({ ...editing, targetAt: e.target.value })}
+                  onPick={(v) => setEditing({ ...editing, targetAt: v })}
+                  options={chapterOptions(chapters)}
                   placeholder="如：第一卷末 / 第30章"
                 />
               </div>
               <div>
                 <label className="dnp-label">{translate('状态')}</label>
-                <select
-                  className="dnp-select"
+                <Picker
+                  name="伏笔状态"
                   value={editing.status}
-                  onChange={(e) => setEditing({ ...editing, status: e.target.value as ThreadStatus })}
-                >
-                  {Object.entries(THREAD_STATUS_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {translate(v.label)}
-                    </option>
-                  ))}
-                </select>
+                  onPick={(v) => setEditing({ ...editing, status: v as ThreadStatus })}
+                  options={Object.entries(THREAD_STATUS_LABELS).map(([value, v]) => ({
+                    value,
+                    label: translate(v.label),
+                  }))}
+                />
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10, marginBottom: 10 }}>
@@ -235,11 +243,12 @@ export function ThreadsView({ activeChapterId, chapters, bookId, threads, onUpda
               </div>
               <div>
                 <label className="dnp-label">{translate('实际回收章节')}</label>
-                <input
-                  className="dnp-input"
-                  list="dnp-chapters"
+                <Picker
+                  name="实际回收章节"
+                  editable
                   value={editing.resolvedAt}
-                  onChange={(e) => setEditing({ ...editing, resolvedAt: e.target.value })}
+                  onPick={(v) => setEditing({ ...editing, resolvedAt: v })}
+                  options={chapterOptions(chapters)}
                 />
                 <label className="dnp-label">关联人物（逗号分隔，自动联动写作助手）</label>
                 <input
@@ -276,7 +285,13 @@ export function ThreadsView({ activeChapterId, chapters, bookId, threads, onUpda
                   style={{ borderLeft: `3.5px solid ${meta.color}` }}
                 >
                   <div
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      marginBottom: 6,
+                    }}
                   >
                     <span className="dnp-badge" style={{ borderColor: meta.color, color: meta.color }}>
                       {translate(meta.label)}
@@ -293,7 +308,9 @@ export function ThreadsView({ activeChapterId, chapters, bookId, threads, onUpda
                       )
                     )}
                     {t.relatedCharacters.length > 0 && (
-                      <span style={{ fontSize: 12, color: T.dim }}>关联：{t.relatedCharacters.join('、')}</span>
+                      <span style={{ fontSize: 12, color: T.dim }}>
+                        关联：{t.relatedCharacters.join('、')}
+                      </span>
                     )}
                     <div style={{ marginLeft: 'auto', display: 'flex', gap: 5 }}>
                       {t.status !== 'resolved' && (
@@ -326,7 +343,9 @@ export function ThreadsView({ activeChapterId, chapters, bookId, threads, onUpda
                       <RemoveEntry busy={busy} name={t.title} remove={() => remove(t.id)} />
                     </div>
                   </div>
-                  {t.detail && <div style={{ fontSize: 12.5, color: T.dim, lineHeight: 1.6 }}>{t.detail}</div>}
+                  {t.detail && (
+                    <div style={{ fontSize: 12.5, color: T.dim, lineHeight: 1.6 }}>{t.detail}</div>
+                  )}
                 </div>
               )
             })}

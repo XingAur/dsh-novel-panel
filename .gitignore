@@ -5,6 +5,14 @@
 !/LICENSE
 !/THIRD_PARTY_NOTICES.md
 !/README.md
+!/docs/
+/docs/*
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/writing.jpg
+!/docs/screenshots/characters.jpg
+!/docs/screenshots/revision.jpg
+!/docs/screenshots/publishing.jpg
 !/package.json
 !/package-lock.json
 !/tsconfig.json

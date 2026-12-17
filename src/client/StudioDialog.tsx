@@ -26,6 +26,7 @@ export function StudioDialog({
   return (
     <dialog
       ref={ref}
+      role="dialog"
       className={'ns-writer ns-studio-dialog' + (wide ? ' wide' : '')}
       aria-label={title}
       onKeyDown={(e) => e.stopPropagation()}

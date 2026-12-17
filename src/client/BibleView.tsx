@@ -1,3 +1,4 @@
+import { Picker, chapterOptions } from './Picker.tsx'
 import { RemoveEntry } from './RemoveEntry.tsx'
 import { label as translate } from './labels.ts'
 import { useMemo, useState, type ReactNode } from 'react'
@@ -195,11 +196,6 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
       style={{ padding: '20px 26px 40px', height: '100%', overflow: 'auto' }}
     >
       <div style={{ maxWidth: 1120, margin: '0 auto' }}>
-        <datalist id="dnp-chapters">
-          {chapters.map((c) => (
-            <option key={c.id} value={c.title} />
-          ))}
-        </datalist>
         <header className="ns-collection-head">
           <h2>{translate('设定集')}</h2>
           <span>
@@ -305,19 +301,12 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
                   </div>
                   <div>
                     <label className="dnp-label">定位</label>
-                    <select
-                      className="dnp-select"
+                    <Picker
+                      name="人物定位"
                       value={editingChar.role}
-                      onChange={(e) =>
-                        setEditingChar({ ...editingChar, role: e.target.value as CharacterCard['role'] })
-                      }
-                    >
-                      {Object.entries(ROLE_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
+                      onPick={(v) => setEditingChar({ ...editingChar, role: v as CharacterCard['role'] })}
+                      options={Object.entries(ROLE_LABELS).map(([value, v]) => ({ value, label: v }))}
+                    />
                   </div>
                   <div>
                     <label className="dnp-label">阵营/门派</label>
@@ -354,9 +343,8 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
                 <div className="dnp-ledger-box" style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 12, fontWeight: 600, color: T.accent, marginBottom: 6 }}>
                     {translate('动态状态账本')}
-                    <select
-                      className="dnp-select"
-                      aria-label="状态生效章节"
+                    <Picker
+                      name="状态生效章节"
                       value={
                         chapters.find(
                           (c) =>
@@ -364,22 +352,23 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
                             c.title === editingChar.state.lastUpdatedChapter,
                         )?.id ?? ''
                       }
-                      onChange={(e) => {
-                        const id = e.target.value
+                      onPick={(id) =>
                         setEditingChar({
                           ...editingChar,
-                          state: { ...(editingChar.history?.[id] ?? editingChar.state), lastUpdatedChapter: id },
+                          state: {
+                            ...(editingChar.history?.[id] ?? editingChar.state),
+                            lastUpdatedChapter: id,
+                          },
                         })
-                      }}
-                    >
-                      <option value="">{translate('未指定章节 · 基础状态')}</option>
-                      {chapters.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.title}
-                          {editingChar.history?.[c.id] ? ' · 已记录' : ''}
-                        </option>
-                      ))}
-                    </select>
+                      }
+                      options={[
+                        { value: '', label: translate('未指定章节 · 基础状态') },
+                        ...chapters.map((c) => ({
+                          value: c.id,
+                          label: c.title + (editingChar.history?.[c.id] ? ' · 已记录' : ''),
+                        })),
+                      ]}
+                    />
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
                     <div>
@@ -463,7 +452,11 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
                 {filteredChars.map((c) => (
                   <div key={c.id} className="dnp-card dnp-card-hover">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                      <div className="dnp-avatar" data-role={c.role} style={{ background: avatarColor(c.role) }}>
+                      <div
+                        className="dnp-avatar"
+                        data-role={c.role}
+                        style={{ background: avatarColor(c.role) }}
+                      >
                         {c.name.slice(0, 1)}
                       </div>
                       <div style={{ minWidth: 0, flex: 1 }}>
@@ -488,7 +481,11 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
                         >
                           {translate('编辑')}
                         </button>
-                        <RemoveEntry busy={busy} name={c.name} remove={() => deleteItem('characters', c.id)} />
+                        <RemoveEntry
+                          busy={busy}
+                          name={c.name}
+                          remove={() => deleteItem('characters', c.id)}
+                        />
                       </div>
                     </div>
 
@@ -560,7 +557,9 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
 
             {editingWorld && (
               <div className="dnp-card" style={{ marginBottom: 16 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px 1fr', gap: 10, marginBottom: 10 }}>
+                <div
+                  style={{ display: 'grid', gridTemplateColumns: '1fr 160px 1fr', gap: 10, marginBottom: 10 }}
+                >
                   <div>
                     <label className="dnp-label">词条名称 *</label>
                     <input
@@ -571,19 +570,15 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
                   </div>
                   <div>
                     <label className="dnp-label">分类</label>
-                    <select
-                      className="dnp-select"
+                    <Picker
+                      name="设定分类"
                       value={editingWorld.category}
-                      onChange={(e) =>
-                        setEditingWorld({ ...editingWorld, category: e.target.value as WorldCategory })
-                      }
-                    >
-                      {Object.entries(WORLD_CATEGORY_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
+                      onPick={(v) => setEditingWorld({ ...editingWorld, category: v as WorldCategory })}
+                      options={Object.entries(WORLD_CATEGORY_LABELS).map(([value, v]) => ({
+                        value,
+                        label: v,
+                      }))}
+                    />
                   </div>
                   <div>
                     <label className="dnp-label">别名（逗号分隔）</label>
@@ -615,7 +610,11 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
                   <button className="dnp-btn" onClick={() => setEditingWorld(null)}>
                     {translate('取消')}
                   </button>
-                  <button className="dnp-btn dnp-btn-primary" disabled={busy} onClick={() => void saveWorld()}>
+                  <button
+                    className="dnp-btn dnp-btn-primary"
+                    disabled={busy}
+                    onClick={() => void saveWorld()}
+                  >
                     {translate('保存词条')}
                   </button>
                 </div>
@@ -668,13 +667,18 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
         )}
 
         {/* ---------------- TIMELINE ---------------- */}
-        {tab === 'graph' && <Relations characters={filteredChars} all={bible.characters} />}
+        {tab === 'graph' && <Relations key={query} characters={filteredChars} all={bible.characters} />}
         {tab === 'timeline' && (
           <>
             {editingEvent && (
               <div className="dnp-card" style={{ marginBottom: 16 }}>
                 <div
-                  style={{ display: 'grid', gridTemplateColumns: '160px 1fr 160px', gap: 10, marginBottom: 10 }}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '160px 1fr 160px',
+                    gap: 10,
+                    marginBottom: 10,
+                  }}
                 >
                   <div>
                     <label className="dnp-label">{translate('纪年 / 时间节点')}</label>
@@ -695,11 +699,12 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
                   </div>
                   <div>
                     <label className="dnp-label">{translate('关联章节')}</label>
-                    <input
-                      list="dnp-chapters"
-                      className="dnp-input"
+                    <Picker
+                      name="关联章节"
+                      editable
                       value={editingEvent.chapterRef}
-                      onChange={(e) => setEditingEvent({ ...editingEvent, chapterRef: e.target.value })}
+                      onPick={(v) => setEditingEvent({ ...editingEvent, chapterRef: v })}
+                      options={chapterOptions(chapters)}
                       placeholder="如：第12章"
                     />
                   </div>
@@ -717,7 +722,11 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
                   <button className="dnp-btn" onClick={() => setEditingEvent(null)}>
                     {translate('取消')}
                   </button>
-                  <button className="dnp-btn dnp-btn-primary" disabled={busy} onClick={() => void saveEvent()}>
+                  <button
+                    className="dnp-btn dnp-btn-primary"
+                    disabled={busy}
+                    onClick={() => void saveEvent()}
+                  >
                     {translate('保存事件')}
                   </button>
                 </div>
@@ -772,7 +781,7 @@ export function BibleView({ chapters, bookId, bible, onUpdated, onToast }: Props
 
 function Relations({ characters, all }: { characters: CharacterCard[]; all: CharacterCard[] }) {
   const [id, choose] = useState('')
-  const center = characters.find((c) => c.id === id) ?? characters[0]
+  const center = all.find((c) => c.id === id) ?? characters[0]
   if (!center) return <p>暂无匹配人物</p>
   const mentions = (a: CharacterCard, b: CharacterCard) =>
     [b.name, ...b.aliases].some((n) => n && a.state.relationships.includes(n))
@@ -780,22 +789,37 @@ function Relations({ characters, all }: { characters: CharacterCard[]; all: Char
   const height = Math.max(130, links.length * 68)
   return (
     <div className="dnp-card">
-      <select className="dnp-select" value={center.id} onChange={(e) => choose(e.target.value)}>
-        {characters.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </select>
+      <Picker
+        name="关系图中心人物"
+        value={center.id}
+        onPick={choose}
+        options={(characters.includes(center) ? characters : [center, ...characters]).map((c) => ({
+          value: c.id,
+          label: c.name,
+        }))}
+      />
       <p>按人物卡「近期关系变动」里提到的姓名或别名推断，点击关联人物可切换视角。</p>
       <p>{center.state.relationships || '未填写关系'}</p>
       {links.length ? (
-        <svg viewBox={'0 0 720 ' + height} style={{ width: '100%', maxWidth: 900 }}>
+        <svg className="ns-rel-map" viewBox={'0 0 720 ' + height} style={{ width: '100%', maxWidth: 900 }}>
           {links.map((c, i) => {
             const y = 34 + i * 68
             const detail = mentions(c, center) ? c.state.relationships : center.state.relationships
             return (
-              <g key={c.id} onClick={() => choose(c.id)} style={{ cursor: 'pointer' }}>
+              <g
+                key={c.id}
+                role="button"
+                tabIndex={0}
+                aria-label={'查看' + c.name + '的关系'}
+                onKeyDown={(e) => {
+                  if (['Enter', ' '].includes(e.key)) {
+                    e.preventDefault()
+                    choose(c.id)
+                  }
+                }}
+                onClick={() => choose(c.id)}
+                style={{ cursor: 'pointer' }}
+              >
                 <title>{detail}</title>
                 <path
                   d={'M 155 ' + height / 2 + ' C 220 ' + height / 2 + ' 200 ' + y + ' 285 ' + y}
@@ -820,6 +844,14 @@ function Relations({ characters, all }: { characters: CharacterCard[]; all: Char
       ) : (
         <p>尚未识别出与其他人物的关联。</p>
       )}
+      <div className="ns-rel-list">
+        {links.map((c) => (
+          <button key={c.id} onClick={() => choose(c.id)}>
+            <strong>{c.name}</strong>
+            {mentions(c, center) ? c.state.relationships : center.state.relationships}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }

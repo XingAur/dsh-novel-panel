@@ -2,7 +2,17 @@ import { randomUUID } from 'node:crypto'
 import { hash, serialize } from './files.ts'
 import { assertSafeId, readChapterContent, readBookBundle, buildContextPack } from './storage.ts'
 import { revision } from './versions.ts'
-import { writingPrompt, writingSystem, type WriterPlan, type WriterState } from '../shared/writing.ts'
+import {
+  excerptActions,
+  excerptLimit,
+  excerptPrompt,
+  excerptSystem,
+  type ExcerptMode,
+  writingPrompt,
+  writingSystem,
+  type WriterPlan,
+  type WriterState,
+} from '../shared/writing.ts'
 import type { ContextPackOptions } from '../shared/types.ts'
 
 type Selection = { provider: string; model: string; reasoningEffort?: string }
@@ -23,7 +33,12 @@ type Llm = {
   ): AsyncIterable<Chunk>
 }
 type RequestBody = Record<string, unknown>
-type Job = { key: string; state: WriterState; controller: AbortController; expiry: ReturnType<typeof setTimeout> }
+type Job = {
+  key: string
+  state: WriterState
+  controller: AbortController
+  expiry: ReturnType<typeof setTimeout>
+}
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const count = (n: unknown, fallback: number, min: number, max: number) =>
   Number.isFinite(Number(n)) ? Math.max(min, Math.min(max, Math.floor(Number(n)))) : fallback
@@ -43,7 +58,7 @@ export function packOptions(body: RequestBody): ContextPackOptions {
   }
 }
 
-async function prepare(body: RequestBody, route?: Selection): Promise<WriterPlan> {
+async function prepare(body: RequestBody, route?: Selection, excerpt = false): Promise<WriterPlan> {
   const options = packOptions(body)
   const { bookId, chapterId } = options
   const { book } = await readBookBundle(bookId)
@@ -51,6 +66,35 @@ async function prepare(body: RequestBody, route?: Selection): Promise<WriterPlan
   if (!chapter) throw new Error('找不到当前章节')
   const source = await readChapterContent(bookId, chapterId)
   if (revision(chapter, source) !== body.revision) throw new Error('本章已变化，请关闭窗口并同步后再生成。')
+  const provider = route?.provider ?? '',
+    model = route?.model ?? ''
+  if (excerpt) {
+    const { start, end } = body
+    // textarea offsets use LF and UTF-16 code units, including on Windows.
+    const normalized = source.replace(/\r\n?/g, '\n')
+    if (
+      typeof start !== 'number' ||
+      typeof end !== 'number' ||
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 0 ||
+      end <= start ||
+      end > normalized.length ||
+      end - start > excerptLimit ||
+      !normalized.slice(start, end).trim()
+    )
+      throw new Error('请选择 1–' + excerptLimit + ' 个字符的正文。')
+    const materials = normalized.slice(start, end)
+    return {
+      materials,
+      provider,
+      model,
+      omissions: [],
+      fingerprint: hash(
+        JSON.stringify(['excerpt', bookId, chapterId, start, end, materials, provider, model]),
+      ),
+    }
+  }
   const pack = await buildContextPack({ ...options, writeToFile: false })
   // Internal source hashes and IDs are for local interoperability only.
   const materials = [
@@ -60,8 +104,6 @@ async function prepare(body: RequestBody, route?: Selection): Promise<WriterPlan
   ]
     .filter(Boolean)
     .join('\n\n')
-  const provider = route?.provider ?? '',
-    model = route?.model ?? ''
   return {
     materials,
     omissions: pack.omissions,
@@ -71,7 +113,7 @@ async function prepare(body: RequestBody, route?: Selection): Promise<WriterPlan
   }
 }
 
-async function consume(job: Job, llm: Llm, route: Selection, prompt: string) {
+async function consume(job: Job, llm: Llm, route: Selection, prompt: string, system = writingSystem) {
   const { signal } = job.controller
   const deltas = new Set<number>()
   let finished = false
@@ -79,7 +121,7 @@ async function consume(job: Job, llm: Llm, route: Selection, prompt: string) {
     const stream = llm.stream({
       ...route,
       signal,
-      system: writingSystem,
+      system,
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
     })
     for await (const event of stream) {
@@ -88,7 +130,11 @@ async function consume(job: Job, llm: Llm, route: Selection, prompt: string) {
       if (event.type === 'text-delta') {
         deltas.add(event.index ?? 0)
         job.state.text += event.text ?? ''
-      } else if (event.type === 'block-end' && event.block?.type === 'text' && !deltas.has(event.index ?? 0)) {
+      } else if (
+        event.type === 'block-end' &&
+        event.block?.type === 'text' &&
+        !deltas.has(event.index ?? 0)
+      ) {
         job.state.text += event.block.text ?? ''
       } else if (event.type === 'finish') {
         if (event.reason?.kind === 'max-tokens') {
@@ -145,15 +191,20 @@ export function createWriter(get: (name: string) => unknown) {
       if (!job) throw new Error('本次生成已停止或超时，请重试。')
       return { ...job.state }
     }
-    if (endpoint === 'writer.prepare') return serialize(() => prepare(body, selection()?.route))
-    if (endpoint !== 'writer.start') throw new Error('未知写作请求')
+    const excerpt = endpoint === 'writer.excerpt.prepare' || endpoint === 'writer.excerpt.start'
+    if (endpoint === 'writer.prepare' || endpoint === 'writer.excerpt.prepare')
+      return serialize(() => prepare(body, selection()?.route, excerpt))
+    if (endpoint !== 'writer.start' && endpoint !== 'writer.excerpt.start') throw new Error('未知写作请求')
     const target = selection()
     if (!target) throw new Error('当前环境未连接 DSH 默认模型。')
     const words = count(body.words, 0, 0, 10001)
     const notes = text(body.notes)
-    if (words < 100 || words > 10000 || notes.length > 2000) throw new Error('请检查目标字数及补充要求。')
-    const plan = await serialize(() => prepare(body, target.route))
-    if (plan.fingerprint !== body.fingerprint) throw new Error('模型或写作材料已变化，请重新打开自动写本章。')
+    const mode = text(body.mode)
+    if (excerpt && !Object.hasOwn(excerptActions, mode)) throw new Error('请选择改稿方式。')
+    if ((!excerpt && (words < 100 || words > 10000)) || notes.length > 2000)
+      throw new Error('请检查目标字数及补充要求。')
+    const plan = await serialize(() => prepare(body, target.route, excerpt))
+    if (plan.fingerprint !== body.fingerprint) throw new Error('模型或写作材料已变化，请重新打开生成窗口。')
     if (plan.omissions.some((item) => item.startsWith('## 本章蓝图')))
       throw new Error('上下文预算不足以放入蓝图，请提高预算。')
     const key = JSON.stringify([text(body.bookId).trim(), text(body.chapterId).trim()])
@@ -169,7 +220,15 @@ export function createWriter(get: (name: string) => unknown) {
     }
     job.expiry.unref()
     jobs.set(id, job)
-    void consume(job, target.llm, target.route, writingPrompt(plan.materials, words, notes))
+    if (excerpt)
+      void consume(
+        job,
+        target.llm,
+        target.route,
+        excerptPrompt(mode as ExcerptMode, plan.materials, notes),
+        excerptSystem,
+      )
+    else void consume(job, target.llm, target.route, writingPrompt(plan.materials, words, notes))
     return { id }
   }
   return {

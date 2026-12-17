@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import {
   BookMarked,
+  Circle,
+  CircleCheck,
   ChevronRight,
   ClipboardCopy,
   FileDown,
@@ -22,6 +24,7 @@ import type { CharacterCard, ContextPackResult, PlotThread, WorldEntry } from '.
 import type { WritingOptions } from '../shared/writing.ts'
 import type { Meta } from './useDraft.ts'
 import { label as t } from './labels.ts'
+import { beats, toggleBeat } from './reading.ts'
 import { rpcCall } from './api.ts'
 
 type Props = {
@@ -40,6 +43,8 @@ type Props = {
   run: (fn: () => Promise<void>) => Promise<void>
   content: string
   selection: () => string
+  lookup: (query: string) => void
+  source: (id: string) => void
   openBible: () => void
   openThreads: () => void
 }
@@ -219,6 +224,7 @@ export function Inspector(props: Props) {
   const { meta, change, characters, world, threads, disabled, close, openBible, openThreads, compare } = props
   const [tab, set] = useState<'plan' | 'lore' | 'ai'>('plan')
   const [editing, edit] = useState('')
+  const tasks = beats(meta.outline)
   useEffect(() => edit(''), [props.chapterId])
   return (
     <aside className="ns-inspector">
@@ -259,6 +265,11 @@ export function Inspector(props: Props) {
                 <h4>
                   <Icon />
                   {label}
+                  {key === 'outline' && tasks.length > 0 && (
+                    <small>
+                      {tasks.filter((t) => t.done).length} / {tasks.length}
+                    </small>
+                  )}
                   <button
                     className="ns-icon"
                     title={'编辑' + label}
@@ -285,23 +296,25 @@ export function Inspector(props: Props) {
                       }
                     }}
                   />
+                ) : key === 'outline' && tasks.length ? (
+                  <div className="ns-tasks">
+                    <progress value={tasks.filter((t) => t.done).length} max={tasks.length} />
+                    {tasks.map(({ index, done, text }) => (
+                      <button
+                        className="ns-line"
+                        aria-pressed={done}
+                        disabled={disabled}
+                        key={index}
+                        onClick={() => change({ ...meta, outline: toggleBeat(meta.outline, index) })}
+                      >
+                        {done ? <CircleCheck size={16} /> : <Circle size={16} />}
+                        <span>{text}</span>
+                      </button>
+                    ))}
+                  </div>
                 ) : (
                   <button className="ns-value" title={'点击编辑' + label} onClick={() => edit(key)}>
-                    {!meta[key] ? (
-                      <span className="ns-quiet">{hint}</span>
-                    ) : key === 'outline' ? (
-                      meta[key]
-                        .split('\n')
-                        .filter(Boolean)
-                        .map((line, i) => (
-                          <span className="ns-beat" key={i}>
-                            <span>{i + 1}</span>
-                            {line.replace(/^\s*\d+[.、)]\s*/, '')}
-                          </span>
-                        ))
-                    ) : (
-                      meta[key]
-                    )}
+                    {meta[key] || <span className="ns-quiet">{hint}</span>}
                   </button>
                 )}
               </section>
@@ -311,14 +324,36 @@ export function Inspector(props: Props) {
                 <UsersRound />
                 出场人物 <small>{characters.length}</small>
               </h4>
-              <button className="ns-names" onClick={() => set('lore')}>
+              <div className="ns-names">
                 {characters.map((c) => (
-                  <span key={c.id}>{c.name}</span>
+                  <button key={c.id} onClick={() => props.lookup('@' + c.name)}>
+                    {c.name}
+                  </button>
                 ))}
-                {characters.length ? '查看资料' : '查看本章设定'}
-                <ChevronRight size={14} />
-              </button>
+                <button className="ns-link" onClick={() => set('lore')}>
+                  查看资料
+                  <ChevronRight size={14} />
+                </button>
+              </div>
             </section>
+            {threads.length > 0 && (
+              <section className="ns-field">
+                <h4>
+                  <BookMarked />
+                  关联伏笔 <small>{threads.length}</small>
+                </h4>
+                {threads.slice(0, 3).map((th) => (
+                  <button
+                    className="ns-value ns-line"
+                    key={th.id}
+                    onClick={() => props.lookup('#' + th.title)}
+                  >
+                    {th.title}
+                    <ChevronRight size={14} />
+                  </button>
+                ))}
+              </section>
+            )}
           </>
         )}
         {tab === 'lore' && (
@@ -338,7 +373,13 @@ export function Inspector(props: Props) {
                   {c.name}
                   <small>{c.faction}</small>
                 </summary>
-                {[c.state.location, c.state.levelOrStatus, c.state.inventory, c.state.relationships, c.voiceStyle]
+                {[
+                  c.state.location,
+                  c.state.levelOrStatus,
+                  c.state.inventory,
+                  c.state.relationships,
+                  c.voiceStyle,
+                ]
                   .filter(Boolean)
                   .map((text, i) => (
                     <p key={i}>{text}</p>
@@ -359,6 +400,12 @@ export function Inspector(props: Props) {
                 <summary>{th.title}</summary>
                 <p>{th.detail}</p>
                 <small>预计回收 · {th.targetAt || '待定'}</small>
+                {th.plantedChapterId && (
+                  <button className="ns-link" onClick={() => props.source(th.plantedChapterId!)}>
+                    前往埋设章节
+                    <ChevronRight size={14} />
+                  </button>
+                )}
               </details>
             ))}
             {!threads.length && <p className="ns-quiet">暂无相关伏笔</p>}

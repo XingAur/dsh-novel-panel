@@ -1,3 +1,4 @@
+import { Picker } from './Picker.tsx'
 import { label as translate } from './labels.ts'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { diffLines } from 'diff'
@@ -12,7 +13,15 @@ export function Preview({ text }: { text: string }) {
   return <div className="dnp-reading" dangerouslySetInnerHTML={{ __html: md.render(text) }} />
 }
 
-export function Dialog({ title, close, children }: { title: string; close?: () => void; children: ReactNode }) {
+export function Dialog({
+  title,
+  close,
+  children,
+}: {
+  title: string
+  close?: () => void
+  children: ReactNode
+}) {
   return (
     <div className="dnp-veil">
       <section role="dialog" aria-modal="true" aria-label={title} className="dnp-dialog">
@@ -130,18 +139,17 @@ export function Conflict(props: CompareProps) {
   )
 }
 
-type Row = { id: string; title: string; excerpt?: string }
+type Row = { id: string; title: string }
 type ToolProps = {
-  initialQuery?: string
-  mode: 'history' | 'suggestion' | 'trash' | 'search'
+  mode: 'history' | 'suggestion' | 'trash'
   bookId?: string
   draft: BufferState | null
   close: () => void
   apply: CompareProps['apply']
   reload: () => void
-  jump: (id: string) => void
 }
-export function RevisionTools({ mode, initialQuery = '', bookId, draft, close, apply, reload, jump }: ToolProps) {
+export function RevisionTools({ mode, bookId, draft, close, apply, reload }: ToolProps) {
+  const [version, selectVersion] = useState('')
   const [rows, list] = useState<Row[]>([])
   const [books, bookList] = useState<Row[]>([])
   const [candidate, set] = useState<{
@@ -150,8 +158,6 @@ export function RevisionTools({ mode, initialQuery = '', bookId, draft, close, a
     file?: string
     hash?: string
   }>()
-  const [query, change] = useState(initialQuery)
-  const [searched, setSearched] = useState(false)
   const [busy, lock] = useState(false)
   const [error, warn] = useState('')
   const payload = { bookId, chapterId: draft?.chapterId }
@@ -167,14 +173,9 @@ export function RevisionTools({ mode, initialQuery = '', bookId, draft, close, a
       lock(false)
     }
   }
-  async function search() {
-    list(await rpcCall('search', { bookId, key: query }))
-    setSearched(true)
-  }
   useEffect(() => {
     void run(async () => {
-      if (mode === 'search' && initialQuery) await search()
-      else if (mode === 'trash') {
+      if (mode === 'trash') {
         bookList(await rpcCall('trash.books'))
         if (bookId) list(await rpcCall('trash.chapters', payload))
       } else if (mode === 'history') list(await rpcCall('history.list', payload))
@@ -188,56 +189,25 @@ export function RevisionTools({ mode, initialQuery = '', bookId, draft, close, a
           history: translate('章节历史 · 最近 100 次'),
           suggestion: translate('AI 候选稿'),
           trash: translate('回收站'),
-          search: translate('全书搜索'),
         }[mode]
       }
       close={close}
     >
-      {mode === 'search' && (
-        <form
-          className="dnp-actions"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void run(search)
-          }}
-        >
-          <input
-            autoFocus
-            className="dnp-input"
-            style={{ flex: 1 }}
-            value={query}
-            disabled={busy}
-            onChange={(e) => {
-              change(e.target.value)
-              setSearched(false)
-              list([])
-            }}
-            placeholder="搜索正文、标题、细纲和摘要，最多显示 100 章"
-          />
-          <button disabled={busy} className="dnp-btn">
-            {translate('搜索')}
-          </button>
-        </form>
-      )}
-      {mode === 'search' && !busy && !error && searched && rows.length === 0 && <p>没有找到匹配的章节</p>}
       {mode === 'history' && rows.length > 0 && (
-        <select
-          className="dnp-select"
-          disabled={busy}
-          defaultValue=""
-          onChange={(e) => {
-            const key = e.target.value
+        <Picker
+          name="历史版本"
+          value={version}
+          onPick={(key) => {
+            selectVersion(key)
             set(undefined)
             if (key) void run(async () => set(await rpcCall('history.get', { ...payload, key })))
           }}
-        >
-          <option value="">{translate('选择历史版本进行对比')}</option>
-          {rows.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.title}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: translate('选择历史版本进行对比') },
+            ...rows.map((r) => ({ value: r.id, label: r.title })),
+          ]}
+          disabled={busy}
+        />
       )}
       {mode === 'trash' &&
         books.map((b) => (
@@ -255,7 +225,7 @@ export function RevisionTools({ mode, initialQuery = '', bookId, draft, close, a
             恢复作品《{b.title}》
           </button>
         ))}
-      {(mode === 'trash' || mode === 'search') &&
+      {mode === 'trash' &&
         rows.map((r) => (
           <button
             className="dnp-btn"
@@ -263,16 +233,13 @@ export function RevisionTools({ mode, initialQuery = '', bookId, draft, close, a
             disabled={busy}
             key={r.id}
             onClick={() =>
-              mode === 'search'
-                ? jump(r.id)
-                : void run(async () => {
-                    await rpcCall('trash.restore-chapter', { bookId, chapterId: r.id })
-                    reload()
-                  })
+              void run(async () => {
+                await rpcCall('trash.restore-chapter', { bookId, chapterId: r.id })
+                reload()
+              })
             }
           >
-            {mode === 'trash' ? '恢复本书章节 · ' : ''}
-            {r.title} {r.excerpt}
+            恢复本书章节 · {r.title}
           </button>
         ))}
       {candidate?.file && (
@@ -308,7 +275,9 @@ export function RevisionTools({ mode, initialQuery = '', bookId, draft, close, a
           apply={apply}
         />
       )}
-      {busy ? '正在读取…' : error || (!rows.length && !books.length && !candidate ? translate('暂无记录') : '')}
+      {busy
+        ? '正在读取…'
+        : error || (!rows.length && !books.length && !candidate ? translate('暂无记录') : '')}
     </Dialog>
   )
 }
