@@ -1,0 +1,4 @@
+# Bundle patch layer for the novel writing workbench plugin.
+- insert:
+    - id: novel-panel
+      name: dsh-novel-panel

@@ -1,0 +1,88 @@
+{
+  "name": "dsh-novel-panel",
+  "version": "0.7.0",
+  "private": true,
+  "description": "小说工作台 · DeepSeek Harness (DSH) 插件，支持本地 Markdown 写作、卷章书架、人物设定、伏笔追踪、AI 候选稿对比与起点 / 番茄发布辅助。",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "cordis.patch.yml",
+    "lib/index.js",
+    "lib/client.js",
+    "icon.svg",
+    "locale/en.json",
+    "locale/zh.json",
+    "skill/novel-workbench/SKILL.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-locale"
+      ],
+      "platform": "web"
+    }
+  },
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs host && node scripts/bundle.mjs client && node scripts/check-client.mjs",
+    "bundle:host": "node scripts/bundle.mjs host",
+    "bundle:client": "node scripts/bundle.mjs client",
+    "check": "npm run typecheck && npm run bundle && node --test scripts/test-host.mjs scripts/test-regression.mjs scripts/test-writer.mjs scripts/test-ui.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^18.3.33",
+    "diff": "^8.0.4",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^0.468.0",
+    "markdown-it": "^14.3.4",
+    "react": "^18.3.1",
+    "react-test-renderer": "^18.3.1",
+    "typescript": "5.9"
+  },
+  "author": "XingAur",
+  "homepage": "https://github.com/XingAur/dsh-novel-panel#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/XingAur/dsh-novel-panel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/XingAur/dsh-novel-panel/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek",
+    "dsh",
+    "novel-writing",
+    "creative-writing",
+    "markdown",
+    "ai-writing",
+    "writing-tools",
+    "typescript",
+    "local-first",
+    "webnovel",
+    "小说",
+    "写作",
+    "网文",
+    "伏笔",
+    "人物设定"
+  ],
+  "icon": "./icon.svg",
+  "main": "./lib/index.js"
+}
