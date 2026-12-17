@@ -62,6 +62,15 @@
       },
       "versions": [
         {
+          "version": "0.8.1",
+          "publishTimestamp": 1797504396,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/XingAur/dsh-novel-panel.git",
+            "commit": "2199bc7388a4efc2d203d6356e629524501d7239"
+          }
+        },
+        {
           "version": "0.7.0",
           "publishTimestamp": 1797496536,
           "source": {
